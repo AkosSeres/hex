@@ -1163,6 +1163,39 @@ final class AutocorrectEngineTests: XCTestCase {
         try checkHungarianTaps(.hungarian, layout: .own, input: "urban areas", expected: "urban areas")
     }
 
+    // Keep these regression checks active even when the optional HU challenges are off.
+    func testHUKeepVerbPrefixBeforeAkarom() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg akarom venni", expected: "meg akarom venni")
+    }
+
+    func testHUKeepVerbPrefixAfterImperative() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "csinald meg", expected: "csináld meg")
+    }
+
+    func testHUKeepEnglishHat() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "she wore a hat", expected: "she wore a hat")
+    }
+
+    func testHUKeepEnglishSort() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "sort by name", expected: "sort by name")
+    }
+
+    func testHUMixedServer() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a server ujra mukodik", expected: "a server újra működik")
+    }
+
+    func testHUMixedThanks() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "thanks kesobb talalkozunk", expected: "thanks később találkozunk")
+    }
+
+    func testHUEnglishFirstKeepVerbPrefix() throws {
+        try checkHungarianTaps(.english, layout: .qwerty, input: "meg fogom nezni", expected: "meg fogom nézni")
+    }
+
+    func testHUEnglishFirstMixedLink() throws {
+        try checkHungarianTaps(.english, layout: .qwerty, input: "a link mukodik", expected: "a link működik")
+    }
+
     private func requireHUChallenges() throws {
 #if !HU_SIMULATOR_BENCHMARK
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HEX_HU_CHALLENGES"] == "1", "Exploratory target, not baseline parity")
