@@ -42,3 +42,22 @@ jobs:
             ${{ runner.temp }}/hu-tests.*/model.sha256
           if-no-files-found: error
           retention-days: 7
+      - name: Check out pre-Hungarian control
+        if: always() && !cancelled() && env.HU_SIMULATOR_UDID != ''
+        id: control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d373262a104132300d77dd1928a8933511cd619d
+          path: control
+          persist-credentials: false
+      - name: Reproduce English personalization on original code
+        if: always() && !cancelled() && steps.control.outcome == 'success'
+        working-directory: control/ios
+        run: |
+          sh ci_scripts/ci_post_clone.sh
+          xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
+            -destination "platform=iOS Simulator,id=$HU_SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/hu-control" \
+            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+            -parallel-testing-enabled NO \
+            -only-testing:HEXMobileTests/AutocorrectEngineTests/testYourOwnApostropheFixesLeanItsTowardIts

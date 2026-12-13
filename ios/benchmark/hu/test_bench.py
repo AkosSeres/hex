@@ -15,7 +15,7 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(len(set(r["id"] for r in cases())), 270)
 
     def test_ios_baseline(self):
-        with (root / "first-ios.tsv").open(encoding="utf8") as f:
+        with (root / "ios-v2.tsv").open(encoding="utf8") as f:
             rows = list(csv.DictReader(f, delimiter="\t"))
         self.assertEqual(len(rows), 270)
         self.assertEqual(len({r["id"] for r in rows}), 270)
@@ -24,7 +24,7 @@ class Benchmark(unittest.TestCase):
             self.assertEqual(r["mode"], "ios")
             self.assertEqual(r["goal"], expected[r["id"]])
             self.assertEqual(r["status"], "required" if r["observed"] == r["goal"] else "known failure")
-        self.assertEqual(sum(r["status"] == "required" for r in rows), 145)
+        self.assertEqual(sum(r["status"] == "required" for r in rows), 147)
 
     def test_gate(self):
         with tempfile.TemporaryDirectory() as d:

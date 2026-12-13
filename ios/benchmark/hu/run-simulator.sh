@@ -21,6 +21,6 @@ xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
   -only-testing:HEXMobileTests/FullKeyboardEngineTests/testHungarianTypesAndSwitches \
   2>&1 | tee "$out/console.log" || xc=$?
 score=0
-python3 benchmark/hu/bench.py ios "$out/console.log" --out "$out/current.tsv" --baseline benchmark/hu/first-ios.tsv || score=$?
+python3 benchmark/hu/bench.py ios "$out/console.log" --out "$out/current.tsv" --baseline benchmark/hu/ios-v2.tsv || score=$?
 echo "xcodebuild=$xc benchmark=$score"
 [[ $xc == 0 && $score == 0 ]]

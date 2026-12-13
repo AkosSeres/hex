@@ -15,6 +15,12 @@ extension AutocorrectEngine {
         let lower = word.lowercased()
         guard let partner = workingPartner, word.count >= 2, next.count >= 2, !word.contains("'"),
               !suppressedInSession.contains(lower), !learning.rejected.contains(lower) else { return nil }
+#if HU_SIMULATOR_BENCHMARK
+        if lower == "meg", let hu = (language == .hungarian ? self : partner).decoder?.model, hu.language == "hu" {
+            print("HUREVISION", next, hu.cost(of: next.lowercased(), after: "meg") ?? -1,
+                  hu.cost(of: next.lowercased(), after: "még") ?? -1, knowsAsTyped(word), partner.knowsAsTyped(word))
+        }
+#endif
         let lean = languageLean(partner, before: next, commonFrom: 2)
         let rest = before.hasSuffix(word) ? String(before.dropLast(word.count)) : before
         guard lean != 0, languageLean(partner, before: rest) * lean >= 0 else { return nil }
