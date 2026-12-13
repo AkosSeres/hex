@@ -1,0 +1,271 @@
+id	level	pair	typed	expected	index	mode	goal	observed	status
+H8ae65ad4fa94	0		koszonom	köszönöm	0	ios	köszönöm 	köszönöm 	required
+H3a230332e80d	0		szepen	szépen	0	ios	szépen 	szépen 	required
+H0ff7b793852a	0		szivesen	szívesen	0	ios	szívesen 	szívesen 	required
+H009608e36ead	0		gyonyoru	gyönyörű	0	ios	gyönyörű 	gyönyörű 	required
+H0fd232ec8590	0		mukodik	működik	0	ios	működik 	működik 	required
+Hc629aff6e762	0		talalkozunk	találkozunk	0	ios	találkozunk 	találkozunk 	required
+Hed2a6ccfd58a	0		kesobb	később	0	ios	később 	később 	required
+Hb081d6c97900	0		orulok	örülök	0	ios	örülök 	örülök 	required
+Hb95fa414ef0c	0		segitseget	segítséget	0	ios	segítséget 	segítséget 	required
+Hadfb2248cd0a	0		udvozlom	üdvözlöm	0	ios	üdvözlöm 	üdvözlöm 	required
+H0d00db4cb499	0		hetfon	hétfőn	0	ios	hétfőn 	hétfőn 	required
+H1ec5648d0a66	0		keddenkent	keddenként	0	ios	keddenként 	keddenként 	required
+H22724c03af51	0		penteken	pénteken	0	ios	pénteken 	pénteken 	required
+Hb347cd09e22b	0		szombatonkent	szombatonként	0	ios	szombatonként 	szombatonként 	required
+Hc070da37bbd8	0		delelott	délelőtt	0	ios	délelőtt 	délelőtt 	required
+Hc20ba40c62d5	0		delutan	délután	0	ios	délután 	délután 	required
+H80ccb5a1c3b2	0		estenkent	esténként	0	ios	esténként 	esténként 	required
+Hb2f60a70612d	0		ejszaka	éjszaka	0	ios	éjszaka 	éjszaka 	required
+H2c2efd0dd555	0		jovore	jövőre	0	ios	jövőre 	jövőre 	required
+Hedf28615a7d6	0		holnaputan	holnapután	0	ios	holnapután 	holnapután 	required
+H57ef7587f2d6	0		telefonalok	telefonálok	0	ios	telefonálok 	telefonálok 	required
+Hef3a3a8b9683	0		uzenetet	üzenetet	0	ios	üzenetet 	üzenetet 	required
+H716ad334fc60	0		kuldom	küldöm	0	ios	küldöm 	küldöm 	required
+H1f5f455fd4a7	0		erkezem	érkezem	0	ios	érkezem 	érkezem 	required
+H2e345be54252	0		visszairok	visszaírok	0	ios	visszaírok 	vissza írok 	known failure
+Ha67369542f0d	0		kepernyo	képernyő	0	ios	képernyő 	képernyő 	required
+H587a9cda7180	0		bongeszo	böngésző	0	ios	böngésző 	böngésző 	required
+Hea19b0bd8f3e	0		beallitasok	beállítások	0	ios	beállítások 	beallitasok 	known failure
+Hae8243e07387	0		frissites	frissítés	0	ios	frissítés 	frissítés 	required
+H0b7581ba7a1f	0		halozat	hálózat	0	ios	hálózat 	hálózat 	required
+H2158f2bc95f6	0		repulogep	repülőgép	0	ios	repülőgép 	repülőgép 	required
+Ha49ffc194de4	0		palyaudvar	pályaudvar	0	ios	pályaudvar 	pályaudvar 	required
+Hbdd8b8141f07	0		villamoson	villamoson	0	ios	villamoson 	villamoson 	required
+Hf3cf9c3cdb0d	0		repuloter	repülőtér	0	ios	repülőtér 	repülőtér 	required
+He9153cc5cabb	0		gyumolcs	gyümölcs	0	ios	gyümölcs 	gyümölcs 	required
+Hf5cbd31eddc4	0		zoldseg	zöldség	0	ios	zöldség 	zöldség 	required
+H1faf77f52677	0		torolkozo	törölköző	0	ios	törölköző 	törölköző 	required
+H520173f9a0bc	0		hutoszekreny	hűtőszekrény	0	ios	hűtőszekrény 	hűtőszekrény 	required
+H1717a3beb77a	0		legyszi	légyszi	0	ios	légyszi 	legyszi 	known failure
+H53e4b365b411	0		bocsanat	bocsánat	0	ios	bocsánat 	bocsánat 	required
+H0c5a6ccc589c	1	b20b039da0	van meg	van még	1	ios	van még 	van meg 	known failure
+Hfedc838231f3	1	b20b039da0	csinald meg	csináld meg	1	ios	csináld meg 	csináld meg 	required
+Ha4bab3908876	1	b530d406cf	nem akar	nem akar	1	ios	nem akar 	nem akar 	required
+H3c86fb69c132	1	b530d406cf	lehet akar	lehet akár	1	ios	lehet akár 	lehet akar 	known failure
+Hd2c5c064ca46	1	e0d005c88e	nagyon faj	nagyon fáj	1	ios	nagyon fáj 	nagyon fáj 	required
+H0c3ba7436dba	1	e0d005c88e	ritka faj	ritka faj	1	ios	ritka faj 	ritka fáj 	known failure
+Hced10c68a3b8	1	124bece9b4	emberi agy	emberi agy	1	ios	emberi agy 	emberi agy 	required
+Ha5a1cf966657	1	124bece9b4	kenyelmes agy	kényelmes ágy	1	ios	kényelmes ágy 	kényelmes agy 	known failure
+H48dd72031cf7	1	9083effbdb	sulyos kar	súlyos kár	1	ios	súlyos kár 	súlyos kar 	known failure
+H8eaaafbfbd4f	1	9083effbdb	izmos kar	izmos kar	1	ios	izmos kar 	izmos kar 	required
+H91b3f1917521	1	d778149ad4	piros ver	piros vér	1	ios	piros vér 	piros ver 	known failure
+H6343e896f0ec	1	d778149ad4	hevesen ver	hevesen ver	1	ios	hevesen ver 	hevesen ver 	required
+Hc66c5495bdd7	1	e94ce4cbf8	friss sor	friss sör	1	ios	friss sör 	friss sor 	known failure
+H17b84d3afacd	1	e94ce4cbf8	hosszu sor	hosszú sor	1	ios	hosszú sor 	hosszú sor 	required
+H864c8b991e54	1	89d3146da8	jo bor	jó bor	1	ios	jó bor 	jó bor 	required
+H22da5747157a	1	89d3146da8	puha bor	puha bőr	1	ios	puha bőr 	puha bor 	known failure
+H8623954c3776	1	3c006434f9	erett szolo	érett szőlő	1	ios	érett szőlő 	érett szóló 	known failure
+Hd446da0ec7f9	1	3c006434f9	gitaron jatszott szolo	gitáron játszott szóló	2	ios	gitáron játszott szóló 	gitáron játszott szóló 	required
+He5a42051ea19	1	4e22bb46a3	erett kor	érett kor	1	ios	érett kor 	érett kor 	required
+H02bfa130c7ee	1	4e22bb46a3	szabalyos kor	szabályos kör	1	ios	szabályos kör 	szabályos kor 	known failure
+H0e0c65f57c72	1	000b913f9e	eles tor	éles tőr	1	ios	éles tőr 	éles tor 	known failure
+H9e92179fb6fa	1	000b913f9e	konnyen tor	könnyen tör	1	ios	könnyen tör 	könnyen tor 	known failure
+H94bb89307d8d	1	d190e3b5a5	eros szel	erős szél	1	ios	erős szél 	erős szél 	required
+H5895fd59aed2	1	d190e3b5a5	kenyeret szel	kenyeret szel	1	ios	kenyeret szel 	kenyeret szel 	required
+He84588192e45	1	c45d725d38	negyzetracsos lap	négyzetrácsos lap	1	ios	négyzetrácsos lap 	negyzetracsos lap 	known failure
+He2236b8d07e3	1	c45d725d38	mocsaras lap	mocsaras láp	1	ios	mocsaras láp 	mocsaras lap 	known failure
+Hc61ffaad5faa	1	1b2f87857b	forgo kerek	forgó kerék	1	ios	forgó kerék 	forgo kerek 	known failure
+H19ca7ff57a1c	1	1b2f87857b	segitseget kerek	segítséget kérek	1	ios	segítséget kérek 	segítséget kérek 	required
+H08f101651d75	1	3cb4db2d32	ennek orult	ennek örült	1	ios	ennek örült 	ennek őrült 	known failure
+Hcab187f91f8c	1	3cb4db2d32	teljesen orult	teljesen őrült	1	ios	teljesen őrült 	teljesen őrült 	required
+H21bf513eb270	1	b00baf64cc	zold kert	zöld kert	1	ios	zöld kert 	zöld kert 	required
+H5986acb2c9d9	1	b00baf64cc	segitseget kert	segítséget kért	1	ios	segítséget kért 	segítséget kért 	required
+H597b58d70fbf	1	a613bb1d8f	sult hus	sült hús	1	ios	sült hús 	sült húst 	known failure
+H92834d80dc35	1	a613bb1d8f	kellemesen hus	kellemesen hűs	1	ios	kellemesen hűs 	kellemesen hús 	known failure
+H4afd2a6715cf	1	de5872f615	boldogan el	boldogan él	1	ios	boldogan él 	boldogan el 	known failure
+H3b35853fa127	1	de5872f615	menj el	menj el	1	ios	menj el 	menj el 	required
+Hdf6bee646574	1	8f93a284be	nagyon fel	nagyon fél	1	ios	nagyon fél 	nagyon fel 	known failure
+Hc2959cee5863	1	8f93a284be	kelj fel	kelj fel	1	ios	kelj fel 	kelj fel 	required
+H26404165e9a5	1	e7d11041a4	te vagy	te vagy	1	ios	te vagy 	te vagy 	required
+H39071cd18a65	1	e7d11041a4	titkos vagy	titkos vágy	1	ios	titkos vágy 	titkos vagy 	known failure
+H98cf6b1a8932	2	0fabe5dbed	kerek egy sort	kérek egy sört	2	ios	kérek egy sört 	kerek egy sort 	known failure
+H23f3398ea9b0	2	0fabe5dbed	irok egy sort	írok egy sort	2	ios	írok egy sort 	írok egy sort 	required
+Hb8fc3b00e162	2	37320a715f	iszom egy sort	iszom egy sört	2	ios	iszom egy sört 	iszom egy sort 	known failure
+He07781f594ff	2	37320a715f	torlok egy sort	törlök egy sort	2	ios	törlök egy sort 	törlik egy sort 	known failure
+H63bc2343593f	2	2d1218daf4	megiszom a sort	megiszom a sört	2	ios	megiszom a sört 	megiszom a sort 	known failure
+H78243cacfff0	2	2d1218daf4	elolvasom a sort	elolvasom a sort	2	ios	elolvasom a sort 	elolvasom a sort 	required
+H9bce3ea84227	2	4c20d8d13f	alszom az agyban	alszom az ágyban	2	ios	alszom az ágyban 	alszom az ágyban 	required
+Hb02fb1a2ad4b	2	4c20d8d13f	idegsejtek az agyban	idegsejtek az agyban	2	ios	idegsejtek az agyban 	idegsejtek az ágyban 	known failure
+H31b2f67e83e2	2	78f7ae6b8e	nyikorog az agy	nyikorog az ágy	2	ios	nyikorog az ágy 	nyikorog az agy 	known failure
+H95da6ed764c2	2	78f7ae6b8e	gondolkodik az agy	gondolkodik az agy	2	ios	gondolkodik az agy 	gondolkodik az agy 	required
+Habdc734fc975	2	8dabea7207	orsocsont es kar	orsócsont és kar	2	ios	orsócsont és kar 	orsocsont es kar 	known failure
+H1f462e2977b3	2	8dabea7207	veszteseg es kar	veszteség és kár	2	ios	veszteség és kár 	veszteség és kar 	known failure
+H49bc0a63b09c	2	bcbd020e24	habzik a sor	habzik a sör	2	ios	habzik a sör 	habzik a sor 	known failure
+He5bcf9e7fbba	2	bcbd020e24	halad a sor	halad a sor	2	ios	halad a sor 	halad a sor 	required
+H39526035297f	2	6c934be847	finom a bor	finom a bor	2	ios	finom a bor 	finom a bor 	required
+Hccc2eb15ac70	2	6c934be847	rugalmas a bor	rugalmas a bőr	2	ios	rugalmas a bőr 	rugalmas a bor 	known failure
+H53bca7a1820b	2	573bfd5383	erjed a bor	erjed a bor	2	ios	erjed a bor 	erjed a bor 	required
+H63a1224c0f34	2	573bfd5383	viszket a bor	viszket a bőr	2	ios	viszket a bőr 	viszket a bor 	known failure
+Hbc7a17ee216e	2	793bc9e19e	rovid a kar	rövid a kar	2	ios	rövid a kar 	rövid a kar 	required
+H493c92737362	2	793bc9e19e	jelentos a kar	jelentős a kár	2	ios	jelentős a kár 	jelentős a kar 	known failure
+H1f5b0e8dd2b5	2	633b617b0b	elmult a kor	elmúlt a kor	2	ios	elmúlt a kor 	elmúlt a kor 	required
+H61dc0d3e59d8	2	633b617b0b	bezarult a kor	bezárult a kör	2	ios	bezárult a kör 	bezárult a kor 	known failure
+Haef0acac4dc5	2	3754b6c73b	gombolyu es kerek	gömbölyű és kerek	2	ios	gömbölyű és kerek 	gömbölyű és kerek 	required
+H0bde50f3bfe4	2	3754b6c73b	abroncs es kerek	abroncs és kerék	2	ios	abroncs és kerék 	abroncs és kerek 	known failure
+H04e0737fff97	2	eab9b1bbac	kiszaradt a lap	kiszáradt a láp	2	ios	kiszáradt a láp 	kiszáradt a lap 	known failure
+H328e53848069	2	eab9b1bbac	gyurott a lap	gyűrött a lap	2	ios	gyűrött a lap 	gyűrött a lap 	required
+H0ea635642e83	2	d241d72779	aludtam az agyon	aludtam az ágyon	2	ios	aludtam az ágyon 	aludtam az ágyon 	required
+H2f68d5023996	2	d241d72779	mutet az agyon	műtét az agyon	2	ios	műtét az agyon 	műtét az ágyon 	known failure
+Hba7aa2b30182	2	bc291c1049	mocsaras a lap	mocsaras a láp	2	ios	mocsaras a láp 	mocsaras a lap 	known failure
+H3c6e32a7bfd8	2	bc291c1049	elszakadt a lap	elszakadt a lap	2	ios	elszakadt a lap 	elszakadt a lap 	required
+H253386c64c06	2	88cfdbeff8	szabalyos a kor	szabályos a kör	2	ios	szabályos a kör 	szabályos a kor 	known failure
+H06a5c0dd72c5	2	88cfdbeff8	szamit a kor	számít a kor	2	ios	számít a kor 	számít a kor 	required
+H252f7a478e8f	2	f24e5875c3	eros a var	erős a vár	2	ios	erős a vár 	eros a var 	known failure
+H2f447bd7047a	2	f24e5875c3	leesett a var	leesett a var	2	ios	leesett a var 	leesett a var 	required
+Ha9995bbf24da	2	0b222ae145	kiszaradt a bor	kiszáradt a bőr	2	ios	kiszáradt a bőr 	kiszáradt a bor 	known failure
+H747ae5d36f25	2	0b222ae145	elfogyott a bor	elfogyott a bor	2	ios	elfogyott a bor 	elfogyott a bor 	required
+He75fcf86b1ae	2	5d07c49a4b	terjed a kor	terjed a kór	2	ios	terjed a kór 	terjed a kor 	known failure
+H44c1d15283e3	2	5d07c49a4b	bezarul a kor	bezárul a kör	2	ios	bezárul a kör 	bezárul a kor 	known failure
+He53fb98f9515	2	ce70e9d94f	faj a torok	fáj a torok	2	ios	fáj a torok 	fáj a török 	known failure
+H714855983ab3	2	ce70e9d94f	anyanyelve a torok	anyanyelve a török	2	ios	anyanyelve a török 	anyanyelve a török 	required
+Hb558c6c6c34a	3	662f893944	iszom meg egy sort	iszom még egy sört	3	ios	iszom még egy sört 	iszom meg egy sort 	known failure
+H89932b23eb8e	3	662f893944	irok meg egy sort	írok még egy sort	3	ios	írok még egy sort 	írok meg egy sort 	known failure
+H34f98dc84bce	3	0545cd79f2	rendelek meg egy sort	rendelek még egy sört	3	ios	rendelek még egy sört 	rendelek meg egy sort 	known failure
+H5afb1cd42c6e	3	0545cd79f2	beszurok meg egy sort	beszúrok még egy sort	3	ios	beszúrok még egy sort 	beszurok meg egy sort 	known failure
+Hac9e45f25abb	3	2a211fb1d5	megiszom az utolso sort	megiszom az utolsó sört	3	ios	megiszom az utolsó sört 	megiszom az utolsó sort 	known failure
+Hf46fbb5010a0	3	2a211fb1d5	elolvasom az utolso sort	elolvasom az utolsó sort	3	ios	elolvasom az utolsó sort 	elolvasom az utolsó sort 	required
+H9b76c53a0e2d	3	9b933ce5be	habzik ez a sor	habzik ez a sör	3	ios	habzik ez a sör 	habzik ez a sor 	known failure
+Hfea89812ccc5	3	9b933ce5be	kigyozik ez a sor	kígyózik ez a sor	3	ios	kígyózik ez a sor 	kígyózik ez a sor 	required
+H286466cb7298	3	9377b58ecb	megkostoltam ezt a sort	megkóstoltam ezt a sört	3	ios	megkóstoltam ezt a sört 	megkóstoltam ezt a sort 	known failure
+H9ab16fa5ec3a	3	9377b58ecb	atmasoltam ezt a sort	átmásoltam ezt a sort	3	ios	átmásoltam ezt a sort 	atmasoltam ezt a sort 	known failure
+H5d0f4517ad58	3	1793ae894c	fozom ezt a sort	főzöm ezt a sört	3	ios	főzöm ezt a sört 	főzöm ezt a sort 	known failure
+H739b5eb25a33	3	1793ae894c	formazom ezt a sort	formázom ezt a sort	3	ios	formázom ezt a sort 	formazom ezt a sort 	known failure
+Hdc88293cc20b	3	afce1db17d	fekszem ebben az agyban	fekszem ebben az ágyban	3	ios	fekszem ebben az ágyban 	fekszem ebben az ágyban 	required
+H927e7486e839	3	afce1db17d	idegsejtek ebben az agyban	idegsejtek ebben az agyban	3	ios	idegsejtek ebben az agyban 	idegsejtek ebben az ágyban 	known failure
+Hcd5ee099d447	3	9f7c328792	erjed ez a bor	erjed ez a bor	3	ios	erjed ez a bor 	erjed ez a bor 	required
+H4125de4ae688	3	9f7c328792	rugalmas ez a bor	rugalmas ez a bőr	3	ios	rugalmas ez a bőr 	rugalmas ez a bor 	known failure
+Hff200f09bab8	3	135ea52e18	bezarult ez a kor	bezárult ez a kör	3	ios	bezárult ez a kör 	bezárult ez a kor 	known failure
+H5a702596846a	3	135ea52e18	elmult ez a kor	elmúlt ez a kor	3	ios	elmúlt ez a kor 	elmúlt ez a kor 	required
+H5aaf478e5509	3	269f87c25d	jelentos volt a kar	jelentős volt a kár	3	ios	jelentős volt a kár 	jelentős volt a kar 	known failure
+H4963858dcdb5	3	269f87c25d	izmos volt a kar	izmos volt a kar	3	ios	izmos volt a kar 	izmos volt a kar 	required
+H1cbc7c10d3bc	3	8557bd5afa	leszakadt az egyik kar	leszakadt az egyik kar	3	ios	leszakadt az egyik kar 	leszakadt az egyik kar 	required
+H26ca67b9c72f	3	8557bd5afa	megterult az egyik kar	megtérült az egyik kár	3	ios	megtérült az egyik kár 	megtérült az egyik kar 	known failure
+Hf55640472265	3	1c2e52d124	viszket itt a bor	viszket itt a bőr	3	ios	viszket itt a bőr 	viszket itt a bor 	known failure
+H840827452887	3	1c2e52d124	elfogyott itt a bor	elfogyott itt a bor	3	ios	elfogyott itt a bor 	elfogyott itt a bor 	required
+H74575ef9ee63	3	4dd51b06f3	kitoltom az elso sort	kitöltöm az első sört	3	ios	kitöltöm az első sört 	ki töltöm az első sort 	known failure
+Hd7d9deeffcc9	3	4dd51b06f3	kijelolom az elso sort	kijelölöm az első sort	3	ios	kijelölöm az első sort 	kijelolom az első sort 	known failure
+H481aab4e0e14	3	0b49760d51	megmaradt az utolso var	megmaradt az utolsó vár	3	ios	megmaradt az utolsó vár 	megmaradt az utolsó var 	known failure
+H63c4b7091c9c	3	0b49760d51	leesett az utolso var	leesett az utolsó var	3	ios	leesett az utolsó var 	leesett az utolsó var 	required
+Ha4e77f4f4cbe	3	1d6359362a	alvashoz kell az agy	alváshoz kell az ágy	3	ios	alváshoz kell az ágy 	alváshoz kell az agy 	known failure
+H5355baf3d361	3	1d6359362a	gondolkodashoz kell az agy	gondolkodáshoz kell az agy	3	ios	gondolkodáshoz kell az agy 	gondolkodáshoz kell az agy 	required
+H9356861de905	3	7b7914c7c2	kenyelmes ez az agy	kényelmes ez az ágy	3	ios	kényelmes ez az ágy 	kényelmes ez az agy 	known failure
+H50b70fbcc115	3	7b7914c7c2	osszetett ez az agy	összetett ez az agy	3	ios	összetett ez az agy 	összetett ez az agy 	required
+H482b32cbe79e	3	59ea339ae8	romos ez a var	romos ez a vár	3	ios	romos ez a vár 	romos ez a var 	known failure
+Hcf48e9943fb8	3	59ea339ae8	szaraz ez a var	száraz ez a var	3	ios	száraz ez a var 	száraz ez a var 	required
+Hb2e0f27eefde	3	c885a85863	elszakadt ez a lap	elszakadt ez a lap	3	ios	elszakadt ez a lap 	elszakadt ez a lap 	required
+H07c565f246db	3	c885a85863	mocsaras ez a lap	mocsaras ez a láp	3	ios	mocsaras ez a láp 	mocsaras ez a lap 	known failure
+H24747d344ad2	3	e8a22c1d83	megterult vegul a kar	megtérült végül a kár	3	ios	megtérült végül a kár 	megtérült végül a kar 	known failure
+H678d7a71bb3b	3	e8a22c1d83	eltort vegul a kar	eltört végül a kar	3	ios	eltört végül a kar 	eltört végül a kar 	required
+Hc5a8f5390f4c	3	c93904c00f	fertozo ez a kor	fertőző ez a kór	3	ios	fertőző ez a kór 	fertőző ez a kor 	known failure
+Hc63033c44f91	3	c93904c00f	szabalyos ez a kor	szabályos ez a kör	3	ios	szabályos ez a kör 	szabályos ez a kor 	known failure
+Hc097dd399477	4	c82ed18cd6	meg mindig varok	még mindig várok	0	ios	még mindig várok 	meg mindig várok 	known failure
+H08ba4d676fa1	4	c82ed18cd6	meg kell csinalni	meg kell csinálni	0	ios	meg kell csinálni 	meg kell csinálni 	required
+Hfcb9e7771614	4	c440eb4427	meg egy perc	még egy perc	0	ios	még egy perc 	meg egy perc 	known failure
+Hd063cc70e96e	4	c440eb4427	meg fogom nezni	meg fogom nézni	0	ios	meg fogom nézni 	meg fogom nézni 	required
+H38898721bedc	4	7c63e23c62	meg nem tudom	még nem tudom	0	ios	még nem tudom 	meg nem tudom 	known failure
+H1787a12d5401	4	7c63e23c62	meg akarom venni	meg akarom venni	0	ios	meg akarom venni 	meg akarom venni 	required
+Hc9ca200badef	4	a5207dc0d9	a kor sugara	a kör sugara	1	ios	a kör sugara 	a kor sugara 	known failure
+Hc56d75b13eca	4	a5207dc0d9	a kor nem szamit	a kor nem számít	1	ios	a kor nem számít 	a kor nem számít 	required
+Ha3c0ee56f531	4	ee9b9186eb	akar holnap is	akár holnap is	0	ios	akár holnap is 	akar holnap is 	known failure
+Hb81d9781b856	4	ee9b9186eb	akar jonni	akar jönni	0	ios	akar jönni 	akar jönni 	required
+He147e544c97d	4	f661f00101	a sor habzik	a sör habzik	1	ios	a sör habzik 	a sor habzik 	known failure
+Habcde3f497aa	4	f661f00101	a sor kigyozik	a sor kígyózik	1	ios	a sor kígyózik 	a sor kígyózik 	required
+H401eec6cc444	4	90b7540d18	a sort megittam	a sört megittam	1	ios	a sört megittam 	a sort megittam 	known failure
+H85b67734b46b	4	90b7540d18	a sort elolvastam	a sort elolvastam	1	ios	a sort elolvastam 	a sort elolvastam 	required
+H5f081c0e81fc	4	556f578ae9	a bor erjed	a bor erjed	1	ios	a bor erjed 	a bor erjed 	required
+Hfc180518a21c	4	556f578ae9	a bor viszket	a bőr viszket	1	ios	a bőr viszket 	a bor viszket 	known failure
+Ha34d75e00412	4	da124f93b0	a kar megterult	a kár megtérült	1	ios	a kár megtérült 	a kar megtérült 	known failure
+H60feeea6bab9	4	da124f93b0	a kar eltort	a kar eltört	1	ios	a kar eltört 	a kar eltört 	required
+H33e9b61110ed	4	85c9aca265	az agy nyikorog	az ágy nyikorog	1	ios	az ágy nyikorog 	az agy nyikorog 	known failure
+Hbb91f2941437	4	85c9aca265	az agy gondolkodik	az agy gondolkodik	1	ios	az agy gondolkodik 	az agy gondolkodik 	required
+Hb93e08221581	4	425b9281ae	kerek egy kavet	kérek egy kávét	0	ios	kérek egy kávét 	kerek egy kávét 	known failure
+Hfc6b7305e9df	4	425b9281ae	kerek az asztal	kerek az asztal	0	ios	kerek az asztal 	kerek az asztal 	required
+He1f3da3ffcf6	4	fcee2740a8	a kerek forog	a kerék forog	1	ios	a kerék forog 	a kerek forog 	known failure
+H8009481d6a17	4	fcee2740a8	a kerek labda	a kerek labda	1	ios	a kerek labda 	a kerek labda 	required
+H0b29fe10a4a3	4	cb20072af0	hat ora van	hat óra van	0	ios	hat óra van 	hat óra van 	required
+H584fc3fbb3b8	4	cb20072af0	hat persze	hát persze	0	ios	hát persze 	hát persze 	required
+H5e86e7d07a2f	4	89e3ed74ac	fel kell kelni	fel kell kelni	0	ios	fel kell kelni 	fel kell kelni 	required
+H937dbb85be80	4	89e3ed74ac	fel nyolc van	fél nyolc van	0	ios	fél nyolc van 	fel nyolc van 	known failure
+Had7e8304e37f	4	78468643c2	el kell menni	el kell menni	0	ios	el kell menni 	el kell menni 	required
+H99b945af5ec5	4	78468643c2	el es virul	él és virul	0	ios	él és virul 	el és virul 	known failure
+H9da8707423bd	4	718cf76e44	a kert zold	a kert zöld	1	ios	a kert zöld 	a kert zöld 	required
+H94522defb0f8	4	718cf76e44	a kert osszeg	a kért összeg	1	ios	a kért összeg 	a kert összeg 	known failure
+H7b431f53ce49	4	8ad134389a	a lap elszakadt	a lap elszakadt	1	ios	a lap elszakadt 	a lap elszakadt 	required
+H5004d76340e3	4	8ad134389a	a lap kiszaradt	a láp kiszáradt	1	ios	a láp kiszáradt 	a lap kiszáradt 	known failure
+Ha82afde2e78f	4	5434c1917a	a torok faj	a torok fáj	1	ios	a torok fáj 	a török fáj 	known failure
+Hefcc708e894e	4	5434c1917a	a torok nyelv	a török nyelv	1	ios	a török nyelv 	a török nyelv 	required
+H1b3d96359738	4	337a427fe4	vagy te jossz	vagy te jössz	0	ios	vagy te jössz 	vagy te jössz 	required
+H2c13a502c0e7	4	337a427fe4	vagy es szerelem	vágy és szerelem	0	ios	vágy és szerelem 	vagy és szerelem 	known failure
+Hde450447bd93	4	5bf22aef42	a kor terjed	a kór terjed	1	ios	a kór terjed 	a kor terjed 	known failure
+H9e7999835337	4	5bf22aef42	a kor kerulete	a kör kerülete	1	ios	a kör kerülete 	a kor kerülete 	known failure
+Hd319ef7a4179	5	f4324afacd	a pincertol szeretnek kerni ma meg egy sort	a pincértől szeretnék kérni ma még egy sört	7	ios	a pincértől szeretnék kérni ma még egy sört 	a pincertol szeretnék kérni ma meg egy sort 	known failure
+Ha21a67e4af56	5	f4324afacd	a tablazatba szeretnek beszurni ma meg egy sort	a táblázatba szeretnék beszúrni ma még egy sort	7	ios	a táblázatba szeretnék beszúrni ma még egy sort 	a tablazatba szeretnék beszúrni ma meg egy sort 	known failure
+Hddfa21a2ec82	5	128b5b8a37	a kocsmaban ittam tegnap meg egy sort	a kocsmában ittam tegnap még egy sört	6	ios	a kocsmában ittam tegnap még egy sört 	a kocsmában ittam tegnap meg egy sort 	known failure
+He3ba79445cee	5	128b5b8a37	a forraskodbol toroltem tegnap meg egy sort	a forráskódból töröltem tegnap még egy sort	6	ios	a forráskódból töröltem tegnap még egy sort 	a forraskodbol töröltem tegnap meg egy sort 	known failure
+H5b14b6e06ab2	5	74eaf93a5e	megiszom ma este az utolso sort	megiszom ma este az utolsó sört	5	ios	megiszom ma este az utolsó sört 	megiszom ma este az utolsó sort 	known failure
+Hd446d43d921e	5	74eaf93a5e	elolvasom ma este az utolso sort	elolvasom ma este az utolsó sort	5	ios	elolvasom ma este az utolsó sort 	elolvasom ma este az utolsó sort 	required
+He38937d6ce59	5	2af632668c	megkostolom en is ezt a sort	megkóstolom én is ezt a sört	5	ios	megkóstolom én is ezt a sört 	megkóstolom én is ezt a sort 	known failure
+H765f8d1c4b82	5	2af632668c	atirom en is ezt a sort	átírom én is ezt a sort	5	ios	átírom én is ezt a sort 	at iron en is ezt a sort 	known failure
+H6b9e0fd41514	5	789764c6bc	rendelj nekem is meg egy sort	rendelj nekem is még egy sört	5	ios	rendelj nekem is még egy sört 	rendelj nekem is meg egy sort 	known failure
+Hac6baf8ac512	5	789764c6bc	irj nekem is meg egy sort	írj nekem is még egy sort	5	ios	írj nekem is még egy sort 	írj nekem is meg egy sort 	known failure
+H1b896abc74ec	5	2c43ab2afb	hutsd le nekem ezt a sort	hűtsd le nekem ezt a sört	5	ios	hűtsd le nekem ezt a sört 	hűtsd le nekem ezt a sort 	known failure
+H66ec7bef84e9	5	2c43ab2afb	masold le nekem ezt a sort	másold le nekem ezt a sort	5	ios	másold le nekem ezt a sort 	másold le nekem ezt a sort 	required
+H9e321b1f682a	5	3abaedc632	habzik meg mindig ez a sor	habzik még mindig ez a sör	5	ios	habzik még mindig ez a sör 	habzik meg mindig ez a sor 	known failure
+H6f39f40f5aaf	5	3abaedc632	kigyozik meg mindig ez a sor	kígyózik még mindig ez a sor	5	ios	kígyózik még mindig ez a sor 	kígyózik meg mindig ez a sor 	known failure
+H06c441b85a2d	5	29bace782d	viszket most is a bor	viszket most is a bőr	4	ios	viszket most is a bőr 	viszket most is a bor 	known failure
+H239fb09ee156	5	29bace782d	erjed most is a bor	erjed most is a bor	4	ios	erjed most is a bor 	erjed most is a bor 	required
+Hc6a61ff50dae	5	28b6007853	elfogyott mar az osszes bor	elfogyott már az összes bor	4	ios	elfogyott már az összes bor 	elfogyott mar az összes bor 	known failure
+H6733ccb65045	5	28b6007853	kiszaradt mar az osszes bor	kiszáradt már az összes bőr	4	ios	kiszáradt már az összes bőr 	kiszáradt mar az összes bor 	known failure
+H3ba3a112786e	5	683421985e	alvashoz szukseges ez az agy	alváshoz szükséges ez az ágy	4	ios	alváshoz szükséges ez az ágy 	alváshoz szükséges ez az agy 	known failure
+Hc49db3c79d03	5	683421985e	gondolkodashoz szukseges ez az agy	gondolkodáshoz szükséges ez az agy	4	ios	gondolkodáshoz szükséges ez az agy 	gondolkodáshoz szükséges ez az agy 	required
+H2162452ec26e	5	8b02f1889b	aludtam mar ebben az agyban	aludtam már ebben az ágyban	4	ios	aludtam már ebben az ágyban 	aludtam már ebben az ágyban 	required
+H427d391a0bf6	5	8b02f1889b	idegsejtek vannak mar ebben az agyban	idegsejtek vannak már ebben az agyban	5	ios	idegsejtek vannak már ebben az agyban 	idegsejtek vannak már ebben az ágyban 	known failure
+Hee9ce1e43d5b	5	bcd439c43c	megterult vegul a teljes kar	megtérült végül a teljes kár	4	ios	megtérült végül a teljes kár 	megtérült végül a teljes kar 	known failure
+Hd28b601c2875	5	bcd439c43c	eltort vegul a teljes kar	eltört végül a teljes kar	4	ios	eltört végül a teljes kar 	eltört végül a teljes kar 	required
+H0dc1947fe348	5	1ade8db086	izmos lett azota a kar	izmos lett azóta a kar	4	ios	izmos lett azóta a kar 	izmos lett azóta a kar 	required
+H68846afd4e7c	5	1ade8db086	jelentos lett azota a kar	jelentős lett azóta a kár	4	ios	jelentős lett azóta a kár 	jelentős lett azóta a kar 	known failure
+H4fb27017c014	5	797cdefb65	bezarult most vegre ez a kor	bezárult most végre ez a kör	5	ios	bezárult most végre ez a kör 	bezárult most végre ez a kor 	known failure
+H084d94ab6453	5	797cdefb65	veget ert most vegre ez a kor	véget ért most végre ez a kor	6	ios	véget ért most végre ez a kor 	véget ert most végre ez a kor 	known failure
+H192001f28fc2	5	e5bfaa79db	terjed nalunk is ez a kor	terjed nálunk is ez a kór	5	ios	terjed nálunk is ez a kór 	terjed nálunk is ez a kor 	known failure
+H746ad6d7aa13	5	e5bfaa79db	bezarul nalunk is ez a kor	bezárul nálunk is ez a kör	5	ios	bezárul nálunk is ez a kör 	bezárul nálunk is ez a kor 	known failure
+H1d7b97f1de98	5	6b5fe34cba	gyurott maradt ez a lap	gyűrött maradt ez a lap	4	ios	gyűrött maradt ez a lap 	gyűrött maradt ez a lap 	required
+Hb679759dd61e	5	6b5fe34cba	mocsaras maradt ez a lap	mocsaras maradt ez a láp	4	ios	mocsaras maradt ez a láp 	mocsaras maradt ez a lap 	known failure
+H289f0d5c4c12	5	932ef9a3f5	olvashatatlan lett vegul a lap	olvashatatlan lett végül a lap	4	ios	olvashatatlan lett végül a lap 	olvashatatlan lett végül a lap 	required
+H63c2bdd5a60b	5	932ef9a3f5	jarhatatlan lett vegul a lap	járhatatlan lett végül a láp	4	ios	járhatatlan lett végül a láp 	járhatatlan lett végül a lap 	known failure
+H98af47fa51b4	5	9bb2f264b7	nyikorog mar megint az agy	nyikorog már megint az ágy	4	ios	nyikorog már megint az ágy 	nyikorog már megint az agy 	known failure
+H91c44763d531	5	9bb2f264b7	dolgozik mar megint az agy	dolgozik már megint az agy	4	ios	dolgozik már megint az agy 	dolgozik már megint az agy 	required
+He94251c3abc1	5	10577752d6	bevehetetlen volt akkoriban a var	bevehetetlen volt akkoriban a vár	4	ios	bevehetetlen volt akkoriban a vár 	bevehetetlen volt akkoriban a var 	known failure
+H259902a66595	5	10577752d6	veres volt akkoriban a var	véres volt akkoriban a var	4	ios	véres volt akkoriban a var 	véres volt akkoriban a var 	required
+H0ce2f6affc5a	5	a8eb9a61b0	a borasz szerint jo minosegu ez a bor	a borász szerint jó minőségű ez a bor	7	ios	a borász szerint jó minőségű ez a bor 	a borász szerint jó minőségű ez a bor 	required
+H13d743f046b7	5	a8eb9a61b0	a timar szerint jo minosegu ez a bor	a tímár szerint jó minőségű ez a bőr	7	ios	a tímár szerint jó minőségű ez a bőr 	a ti már szerint jó minőségű ez a bor 	known failure
+H0deb3d0fa804	E		please sort the list	please sort the list	3	ios	please sort the list 	please sort the list 	required
+He770da0ac8e1	E		I am in the car	I am in the car	4	ios	I am in the car 	I am in the car 	required
+Hde37b3a6e9b1	E		at the bar	at the bar	2	ios	at the bar 	at the bar 	required
+H9fcdb5cc3c2f	E		git push origin main	git push origin main	3	ios	git push origin main 	git push origin main 	required
+H8c0217c22095	E		my name is Peter	my name is Peter	3	ios	my name is Peter 	my name is Peter 	required
+H27ce711e71ee	E		she wore a hat	she wore a hat	3	ios	she wore a hat 	she wore a hat 	required
+H05dc40a32e57	E		most of the time	most of the time	3	ios	most of the time 	most of the time 	required
+H16bd6910caca	E		open the van	open the van	2	ios	open the van 	open the van 	required
+Ha40e1bff68c2	E		this is a test	this is a test	3	ios	this is a test 	this is a test 	required
+Hd67817142d59	E		I am ready	I am ready	2	ios	I am ready 	I am ready 	required
+H0e8cd45dba9d	E		sort by name	sort by name	2	ios	sort by name 	sort by name 	required
+H67fc03370cd3	E		we need a plan	we need a plan	3	ios	we need a plan 	we need a plan 	required
+Hea8b3abec143	E		meet me at the bar	meet me at the bar	4	ios	meet me at the bar 	meet me at the bar 	required
+H8c19e059f679	E		send a message	send a message	2	ios	send a message 	send a message 	required
+H22e0a7198c25	E		the build is green	the build is green	3	ios	the build is green 	the build is green 	required
+H8c12232c048c	E		turn off the light	turn off the light	3	ios	turn off the light 	turn off the light 	required
+H97794897d658	E		show me the logs	show me the logs	3	ios	show me the logs 	show me the logs 	required
+H722b80c289ba	E		can you help me	can you help me	3	ios	can you help me 	can you help me 	required
+H1b2be0d2e562	E		run the tests	run the tests	2	ios	run the tests 	run the tests 	required
+Hebf374452733	E		I like this song	I like this song	3	ios	I like this song 	I like this song 	required
+Ha67476b9c9e4	M		after the meeting koszonom	after the meeting köszönöm	3	ios	after the meeting köszönöm 	after the meeting köszönöm 	required
+Hfd55e6a3e8c6	M		a meeting utan kuldom a linket	a meeting után küldöm a linket	5	ios	a meeting után küldöm a linket 	a meeting urban küldöm a linket 	known failure
+Hc8c1e1968955	M		please sort the list koszonom szepen	please sort the list köszönöm szépen	5	ios	please sort the list köszönöm szépen 	please sort the list köszönöm szépen 	required
+Hc317b6e7953c	M		thanks kesobb talalkozunk	thanks később találkozunk	2	ios	thanks később találkozunk 	thanks később találkozunk 	required
+H5fea10efee56	M		sorry meg dolgozom	sorry még dolgozom	2	ios	sorry még dolgozom 	sorry meg dolgozom 	known failure
+H35a837a3c1d7	M		a build kesz	a build kész	2	ios	a build kész 	a build jest 	known failure
+H4fc342a60870	M		a link mukodik	a link működik	2	ios	a link működik 	a link működik 	required
+Hf0ef6b5c31fc	M		a server ujra mukodik	a server újra működik	3	ios	a server újra működik 	a server újra működik 	required
+H4d4f79df5ed7	M		a backup elkeszult	a backup elkészült	2	ios	a backup elkészült 	a backup elkészült 	required
+Hbedf3ff93116	M		a ticket meg nyitva van	a ticket még nyitva van	4	ios	a ticket még nyitva van 	a ticket meg nyitva van 	known failure

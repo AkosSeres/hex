@@ -20,9 +20,7 @@ xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
   -parallel-testing-enabled NO -only-testing:HEXMobileTests/AutocorrectEngineTests \
   -only-testing:HEXMobileTests/FullKeyboardEngineTests/testHungarianTypesAndSwitches \
   2>&1 | tee "$out/console.log" || xc=$?
-args=()
-if [[ -f benchmark/hu/first-ios.tsv ]]; then args+=(--baseline benchmark/hu/first-ios.tsv); fi
 score=0
-python3 benchmark/hu/bench.py ios "$out/console.log" --out "$out/current.tsv" ${args[@]+"${args[@]}"} || score=$?
+python3 benchmark/hu/bench.py ios "$out/console.log" --out "$out/current.tsv" --baseline benchmark/hu/first-ios.tsv || score=$?
 echo "xcodebuild=$xc benchmark=$score"
 [[ $xc == 0 && $score == 0 ]]
