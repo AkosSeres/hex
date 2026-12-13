@@ -18,6 +18,7 @@ xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
   -derivedDataPath "$out/derived" -resultBundlePath "$out/tests.xcresult" \
   -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
   -parallel-testing-enabled NO -only-testing:HEXMobileTests/AutocorrectEngineTests \
+  -only-testing:HEXMobileTests/HexConnectionTests -only-testing:HEXMobileTests/KeyboardBridgeTests \
   -only-testing:HEXMobileTests/FullKeyboardEngineTests/testHungarianTypesAndSwitches \
   2>&1 | tee "$out/console.log" || xc=$?
 score=0

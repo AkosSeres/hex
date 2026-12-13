@@ -81,6 +81,7 @@ extension DictationController {
     /// `fallbacksLeft` bounds how often Automatic moves on to another language after one
     /// whose model won't install here; each move sets a language aside, so it can't loop.
     func prepareModel(fallbacksLeft: Int = 2, candidate preset: (any LocalTranscribing)? = nil) {
+        modelFailureCode = nil
         preparedEngineSettings = engineSettings()
         modelPrepGeneration &+= 1
         let prepGen = modelPrepGeneration
@@ -162,6 +163,7 @@ extension DictationController {
                 // loaded and can dictate. A first failure on Apple Speech has no model to keep.
                 self.keyboardBridge.setModelInstalled(self.isModelReady || ParakeetTranscriber.hasCachedModel)
                 self.pendingHandoff = nil
+                self.modelFailureCode = "\((error as NSError).domain) \((error as NSError).code)"
                 self.failModel(UserFacingError.message(for: error, context: .model))
                 self.publishKeyboardSnapshot()
                 // A downloaded 14-language model or Parakeet Ultra can still dictate.
