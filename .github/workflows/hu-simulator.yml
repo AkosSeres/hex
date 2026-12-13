@@ -19,8 +19,16 @@ jobs:
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodebuild -version
           xcrun simctl list devices available -j | python3 -c '
-          import sys,json
-          phones=[(tuple(map(int,r.split("iOS-")[-1].split("-"))),d["name"],d["udid"]) for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone")]
+          import json, re, sys
+          phones = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              match = re.search(r"\.iOS-([0-9]+(?:-[0-9]+)*)(?:-|$)", runtime)
+              if not match:
+                  continue
+              version = tuple(map(int, match.group(1).split("-")))
+              for device in devices:
+                  if device["name"].startswith("iPhone"):
+                      phones.append((version, device["name"], device["udid"]))
           if not phones: sys.exit("No iPhone simulator installed")
           print("HU_SIMULATOR_UDID="+max(phones)[2])' >> "$GITHUB_ENV"
       - name: Test keyboard and score outputs
