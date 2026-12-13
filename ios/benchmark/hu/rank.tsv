@@ -1,0 +1,271 @@
+id	level	pair	typed	expected	index	mode	goal	observed	status
+H8ae65ad4fa94	0		koszonom	köszönöm	0	rank	köszönöm	köszönöm	required
+H3a230332e80d	0		szepen	szépen	0	rank	szépen	szépen	required
+H0ff7b793852a	0		szivesen	szívesen	0	rank	szívesen	szívesen	required
+H009608e36ead	0		gyonyoru	gyönyörű	0	rank	gyönyörű	gyönyörű	required
+H0fd232ec8590	0		mukodik	működik	0	rank	működik	működik	required
+Hc629aff6e762	0		talalkozunk	találkozunk	0	rank	találkozunk	találkozunk	required
+Hed2a6ccfd58a	0		kesobb	később	0	rank	később	később	required
+Hb081d6c97900	0		orulok	örülök	0	rank	örülök	örülök	required
+Hb95fa414ef0c	0		segitseget	segítséget	0	rank	segítséget	segítséget	required
+Hadfb2248cd0a	0		udvozlom	üdvözlöm	0	rank	üdvözlöm	üdvözlöm	required
+H0d00db4cb499	0		hetfon	hétfőn	0	rank	hétfőn	hétfőn	required
+H1ec5648d0a66	0		keddenkent	keddenként	0	rank	keddenként	keddenként	required
+H22724c03af51	0		penteken	pénteken	0	rank	pénteken	pénteken	required
+Hb347cd09e22b	0		szombatonkent	szombatonként	0	rank	szombatonként	szombatonként	required
+Hc070da37bbd8	0		delelott	délelőtt	0	rank	délelőtt	délelőtt	required
+Hc20ba40c62d5	0		delutan	délután	0	rank	délután	délután	required
+H80ccb5a1c3b2	0		estenkent	esténként	0	rank	esténként	esténként	required
+Hb2f60a70612d	0		ejszaka	éjszaka	0	rank	éjszaka	éjszaka	required
+H2c2efd0dd555	0		jovore	jövőre	0	rank	jövőre	jövőre	required
+Hedf28615a7d6	0		holnaputan	holnapután	0	rank	holnapután	holnapután	required
+H57ef7587f2d6	0		telefonalok	telefonálok	0	rank	telefonálok	telefonálok	required
+Hef3a3a8b9683	0		uzenetet	üzenetet	0	rank	üzenetet	üzenetet	required
+H716ad334fc60	0		kuldom	küldöm	0	rank	küldöm	küldöm	required
+H1f5f455fd4a7	0		erkezem	érkezem	0	rank	érkezem	érkezem	required
+H2e345be54252	0		visszairok	visszaírok	0	rank	visszaírok	<absent>	known failure
+Ha67369542f0d	0		kepernyo	képernyő	0	rank	képernyő	képernyő	required
+H587a9cda7180	0		bongeszo	böngésző	0	rank	böngésző	böngésző	required
+Hea19b0bd8f3e	0		beallitasok	beállítások	0	rank	beállítások	<absent>	known failure
+Hae8243e07387	0		frissites	frissítés	0	rank	frissítés	frissítés	required
+H0b7581ba7a1f	0		halozat	hálózat	0	rank	hálózat	hálózat	required
+H2158f2bc95f6	0		repulogep	repülőgép	0	rank	repülőgép	repülőgép	required
+Ha49ffc194de4	0		palyaudvar	pályaudvar	0	rank	pályaudvar	pályaudvar	required
+Hbdd8b8141f07	0		villamoson	villamoson	0	rank	villamoson	villamoson	required
+Hf3cf9c3cdb0d	0		repuloter	repülőtér	0	rank	repülőtér	repülőtér	required
+He9153cc5cabb	0		gyumolcs	gyümölcs	0	rank	gyümölcs	gyümölcs	required
+Hf5cbd31eddc4	0		zoldseg	zöldség	0	rank	zöldség	zöldség	required
+H1faf77f52677	0		torolkozo	törölköző	0	rank	törölköző	törölköző	required
+H520173f9a0bc	0		hutoszekreny	hűtőszekrény	0	rank	hűtőszekrény	hűtőszekrény	required
+H1717a3beb77a	0		legyszi	légyszi	0	rank	légyszi	<absent>	known failure
+H53e4b365b411	0		bocsanat	bocsánat	0	rank	bocsánat	bocsánat	required
+H0c5a6ccc589c	1	b20b039da0	van meg	van még	1	rank	még	még	required
+Hfedc838231f3	1	b20b039da0	csinald meg	csináld meg	1	rank	meg	meg	required
+Ha4bab3908876	1	b530d406cf	nem akar	nem akar	1	rank	akar	akar	required
+H3c86fb69c132	1	b530d406cf	lehet akar	lehet akár	1	rank	akár	akár	required
+Hd2c5c064ca46	1	e0d005c88e	nagyon faj	nagyon fáj	1	rank	fáj	fáj	required
+H0c3ba7436dba	1	e0d005c88e	ritka faj	ritka faj	1	rank	faj	fáj	known failure
+Hced10c68a3b8	1	124bece9b4	emberi agy	emberi agy	1	rank	agy	agy	required
+Ha5a1cf966657	1	124bece9b4	kenyelmes agy	kényelmes ágy	1	rank	ágy	ágy	required
+H48dd72031cf7	1	9083effbdb	sulyos kar	súlyos kár	1	rank	kár	kár	required
+H8eaaafbfbd4f	1	9083effbdb	izmos kar	izmos kar	1	rank	kar	kár	known failure
+H91b3f1917521	1	d778149ad4	piros ver	piros vér	1	rank	vér	vér	required
+H6343e896f0ec	1	d778149ad4	hevesen ver	hevesen ver	1	rank	ver	ver	required
+Hc66c5495bdd7	1	e94ce4cbf8	friss sor	friss sör	1	rank	sör	sor	known failure
+H17b84d3afacd	1	e94ce4cbf8	hosszu sor	hosszú sor	1	rank	sor	sor	required
+H864c8b991e54	1	89d3146da8	jo bor	jó bor	1	rank	bor	bőr	known failure
+H22da5747157a	1	89d3146da8	puha bor	puha bőr	1	rank	bőr	bor	known failure
+H8623954c3776	1	3c006434f9	erett szolo	érett szőlő	1	rank	szőlő	szóló	known failure
+Hd446da0ec7f9	1	3c006434f9	gitaron jatszott szolo	gitáron játszott szóló	2	rank	szóló	szóló	required
+He5a42051ea19	1	4e22bb46a3	erett kor	érett kor	1	rank	kor	kor	required
+H02bfa130c7ee	1	4e22bb46a3	szabalyos kor	szabályos kör	1	rank	kör	kor	known failure
+H0e0c65f57c72	1	000b913f9e	eles tor	éles tőr	1	rank	tőr	tör	known failure
+H9e92179fb6fa	1	000b913f9e	konnyen tor	könnyen tör	1	rank	tör	tör	required
+H94bb89307d8d	1	d190e3b5a5	eros szel	erős szél	1	rank	szél	szél	required
+H5895fd59aed2	1	d190e3b5a5	kenyeret szel	kenyeret szel	1	rank	szel	szél	known failure
+He84588192e45	1	c45d725d38	negyzetracsos lap	négyzetrácsos lap	1	rank	lap	lap	required
+He2236b8d07e3	1	c45d725d38	mocsaras lap	mocsaras láp	1	rank	láp	lap	known failure
+Hc61ffaad5faa	1	1b2f87857b	forgo kerek	forgó kerék	1	rank	kerék	kérek	known failure
+H19ca7ff57a1c	1	1b2f87857b	segitseget kerek	segítséget kérek	1	rank	kérek	kérek	required
+H08f101651d75	1	3cb4db2d32	ennek orult	ennek örült	1	rank	örült	őrült	known failure
+Hcab187f91f8c	1	3cb4db2d32	teljesen orult	teljesen őrült	1	rank	őrült	őrült	required
+H21bf513eb270	1	b00baf64cc	zold kert	zöld kert	1	rank	kert	kért	known failure
+H5986acb2c9d9	1	b00baf64cc	segitseget kert	segítséget kért	1	rank	kért	kért	required
+H597b58d70fbf	1	a613bb1d8f	sult hus	sült hús	1	rank	hús	hús	required
+H92834d80dc35	1	a613bb1d8f	kellemesen hus	kellemesen hűs	1	rank	hűs	hús	known failure
+H4afd2a6715cf	1	de5872f615	boldogan el	boldogan él	1	rank	él	el	known failure
+H3b35853fa127	1	de5872f615	menj el	menj el	1	rank	el	el	required
+Hdf6bee646574	1	8f93a284be	nagyon fel	nagyon fél	1	rank	fél	fél	required
+Hc2959cee5863	1	8f93a284be	kelj fel	kelj fel	1	rank	fel	fel	required
+H26404165e9a5	1	e7d11041a4	te vagy	te vagy	1	rank	vagy	vagy	required
+H39071cd18a65	1	e7d11041a4	titkos vagy	titkos vágy	1	rank	vágy	vagy	known failure
+H98cf6b1a8932	2	0fabe5dbed	kerek egy sort	kérek egy sört	2	rank	sört	sört	required
+H23f3398ea9b0	2	0fabe5dbed	irok egy sort	írok egy sort	2	rank	sort	sört	known failure
+Hb8fc3b00e162	2	37320a715f	iszom egy sort	iszom egy sört	2	rank	sört	sört	required
+He07781f594ff	2	37320a715f	torlok egy sort	törlök egy sort	2	rank	sort	sört	known failure
+H63bc2343593f	2	2d1218daf4	megiszom a sort	megiszom a sört	2	rank	sört	sört	required
+H78243cacfff0	2	2d1218daf4	elolvasom a sort	elolvasom a sort	2	rank	sort	sört	known failure
+H9bce3ea84227	2	4c20d8d13f	alszom az agyban	alszom az ágyban	2	rank	ágyban	ágyban	required
+Hb02fb1a2ad4b	2	4c20d8d13f	idegsejtek az agyban	idegsejtek az agyban	2	rank	agyban	ágyban	known failure
+H31b2f67e83e2	2	78f7ae6b8e	nyikorog az agy	nyikorog az ágy	2	rank	ágy	ágy	required
+H95da6ed764c2	2	78f7ae6b8e	gondolkodik az agy	gondolkodik az agy	2	rank	agy	ágy	known failure
+Habdc734fc975	2	8dabea7207	orsocsont es kar	orsócsont és kar	2	rank	kar	kár	known failure
+H1f462e2977b3	2	8dabea7207	veszteseg es kar	veszteség és kár	2	rank	kár	kár	required
+H49bc0a63b09c	2	bcbd020e24	habzik a sor	habzik a sör	2	rank	sör	sor	known failure
+He5bcf9e7fbba	2	bcbd020e24	halad a sor	halad a sor	2	rank	sor	sor	required
+H39526035297f	2	6c934be847	finom a bor	finom a bor	2	rank	bor	bor	required
+Hccc2eb15ac70	2	6c934be847	rugalmas a bor	rugalmas a bőr	2	rank	bőr	bor	known failure
+H53bca7a1820b	2	573bfd5383	erjed a bor	erjed a bor	2	rank	bor	bor	required
+H63a1224c0f34	2	573bfd5383	viszket a bor	viszket a bőr	2	rank	bőr	bor	known failure
+Hbc7a17ee216e	2	793bc9e19e	rovid a kar	rövid a kar	2	rank	kar	kár	known failure
+H493c92737362	2	793bc9e19e	jelentos a kar	jelentős a kár	2	rank	kár	kár	required
+H1f5b0e8dd2b5	2	633b617b0b	elmult a kor	elmúlt a kor	2	rank	kor	kor	required
+H61dc0d3e59d8	2	633b617b0b	bezarult a kor	bezárult a kör	2	rank	kör	kor	known failure
+Haef0acac4dc5	2	3754b6c73b	gombolyu es kerek	gömbölyű és kerek	2	rank	kerek	kérek	known failure
+H0bde50f3bfe4	2	3754b6c73b	abroncs es kerek	abroncs és kerék	2	rank	kerék	kérek	known failure
+H04e0737fff97	2	eab9b1bbac	kiszaradt a lap	kiszáradt a láp	2	rank	láp	lap	known failure
+H328e53848069	2	eab9b1bbac	gyurott a lap	gyűrött a lap	2	rank	lap	lap	required
+H0ea635642e83	2	d241d72779	aludtam az agyon	aludtam az ágyon	2	rank	ágyon	ágyon	required
+H2f68d5023996	2	d241d72779	mutet az agyon	műtét az agyon	2	rank	agyon	ágyon	known failure
+Hba7aa2b30182	2	bc291c1049	mocsaras a lap	mocsaras a láp	2	rank	láp	lap	known failure
+H3c6e32a7bfd8	2	bc291c1049	elszakadt a lap	elszakadt a lap	2	rank	lap	lap	required
+H253386c64c06	2	88cfdbeff8	szabalyos a kor	szabályos a kör	2	rank	kör	kor	known failure
+H06a5c0dd72c5	2	88cfdbeff8	szamit a kor	számít a kor	2	rank	kor	kor	required
+H252f7a478e8f	2	f24e5875c3	eros a var	erős a vár	2	rank	vár	vár	required
+H2f447bd7047a	2	f24e5875c3	leesett a var	leesett a var	2	rank	var	vár	known failure
+Ha9995bbf24da	2	0b222ae145	kiszaradt a bor	kiszáradt a bőr	2	rank	bőr	bor	known failure
+H747ae5d36f25	2	0b222ae145	elfogyott a bor	elfogyott a bor	2	rank	bor	bor	required
+He75fcf86b1ae	2	5d07c49a4b	terjed a kor	terjed a kór	2	rank	kór	kor	known failure
+H44c1d15283e3	2	5d07c49a4b	bezarul a kor	bezárul a kör	2	rank	kör	kor	known failure
+He53fb98f9515	2	ce70e9d94f	faj a torok	fáj a torok	2	rank	torok	török	known failure
+H714855983ab3	2	ce70e9d94f	anyanyelve a torok	anyanyelve a török	2	rank	török	török	required
+Hb558c6c6c34a	3	662f893944	iszom meg egy sort	iszom még egy sört	3	rank	sört	sört	required
+H89932b23eb8e	3	662f893944	irok meg egy sort	írok még egy sort	3	rank	sort	sört	known failure
+H34f98dc84bce	3	0545cd79f2	rendelek meg egy sort	rendelek még egy sört	3	rank	sört	sört	required
+H5afb1cd42c6e	3	0545cd79f2	beszurok meg egy sort	beszúrok még egy sort	3	rank	sort	sört	known failure
+Hac9e45f25abb	3	2a211fb1d5	megiszom az utolso sort	megiszom az utolsó sört	3	rank	sört	sört	required
+Hf46fbb5010a0	3	2a211fb1d5	elolvasom az utolso sort	elolvasom az utolsó sort	3	rank	sort	sört	known failure
+H9b76c53a0e2d	3	9b933ce5be	habzik ez a sor	habzik ez a sör	3	rank	sör	sor	known failure
+Hfea89812ccc5	3	9b933ce5be	kigyozik ez a sor	kígyózik ez a sor	3	rank	sor	sor	required
+H286466cb7298	3	9377b58ecb	megkostoltam ezt a sort	megkóstoltam ezt a sört	3	rank	sört	sört	required
+H9ab16fa5ec3a	3	9377b58ecb	atmasoltam ezt a sort	átmásoltam ezt a sort	3	rank	sort	sört	known failure
+H5d0f4517ad58	3	1793ae894c	fozom ezt a sort	főzöm ezt a sört	3	rank	sört	sört	required
+H739b5eb25a33	3	1793ae894c	formazom ezt a sort	formázom ezt a sort	3	rank	sort	sört	known failure
+Hdc88293cc20b	3	afce1db17d	fekszem ebben az agyban	fekszem ebben az ágyban	3	rank	ágyban	ágyban	required
+H927e7486e839	3	afce1db17d	idegsejtek ebben az agyban	idegsejtek ebben az agyban	3	rank	agyban	ágyban	known failure
+Hcd5ee099d447	3	9f7c328792	erjed ez a bor	erjed ez a bor	3	rank	bor	bor	required
+H4125de4ae688	3	9f7c328792	rugalmas ez a bor	rugalmas ez a bőr	3	rank	bőr	bor	known failure
+Hff200f09bab8	3	135ea52e18	bezarult ez a kor	bezárult ez a kör	3	rank	kör	kor	known failure
+H5a702596846a	3	135ea52e18	elmult ez a kor	elmúlt ez a kor	3	rank	kor	kor	required
+H5aaf478e5509	3	269f87c25d	jelentos volt a kar	jelentős volt a kár	3	rank	kár	kár	required
+H4963858dcdb5	3	269f87c25d	izmos volt a kar	izmos volt a kar	3	rank	kar	kár	known failure
+H1cbc7c10d3bc	3	8557bd5afa	leszakadt az egyik kar	leszakadt az egyik kar	3	rank	kar	kár	known failure
+H26ca67b9c72f	3	8557bd5afa	megterult az egyik kar	megtérült az egyik kár	3	rank	kár	kár	required
+Hf55640472265	3	1c2e52d124	viszket itt a bor	viszket itt a bőr	3	rank	bőr	bor	known failure
+H840827452887	3	1c2e52d124	elfogyott itt a bor	elfogyott itt a bor	3	rank	bor	bor	required
+H74575ef9ee63	3	4dd51b06f3	kitoltom az elso sort	kitöltöm az első sört	3	rank	sört	sört	required
+Hd7d9deeffcc9	3	4dd51b06f3	kijelolom az elso sort	kijelölöm az első sort	3	rank	sort	sört	known failure
+H481aab4e0e14	3	0b49760d51	megmaradt az utolso var	megmaradt az utolsó vár	3	rank	vár	vár	required
+H63c4b7091c9c	3	0b49760d51	leesett az utolso var	leesett az utolsó var	3	rank	var	vár	known failure
+Ha4e77f4f4cbe	3	1d6359362a	alvashoz kell az agy	alváshoz kell az ágy	3	rank	ágy	ágy	required
+H5355baf3d361	3	1d6359362a	gondolkodashoz kell az agy	gondolkodáshoz kell az agy	3	rank	agy	ágy	known failure
+H9356861de905	3	7b7914c7c2	kenyelmes ez az agy	kényelmes ez az ágy	3	rank	ágy	ágy	required
+H50b70fbcc115	3	7b7914c7c2	osszetett ez az agy	összetett ez az agy	3	rank	agy	ágy	known failure
+H482b32cbe79e	3	59ea339ae8	romos ez a var	romos ez a vár	3	rank	vár	vár	required
+Hcf48e9943fb8	3	59ea339ae8	szaraz ez a var	száraz ez a var	3	rank	var	vár	known failure
+Hb2e0f27eefde	3	c885a85863	elszakadt ez a lap	elszakadt ez a lap	3	rank	lap	lap	required
+H07c565f246db	3	c885a85863	mocsaras ez a lap	mocsaras ez a láp	3	rank	láp	lap	known failure
+H24747d344ad2	3	e8a22c1d83	megterult vegul a kar	megtérült végül a kár	3	rank	kár	kár	required
+H678d7a71bb3b	3	e8a22c1d83	eltort vegul a kar	eltört végül a kar	3	rank	kar	kár	known failure
+Hc5a8f5390f4c	3	c93904c00f	fertozo ez a kor	fertőző ez a kór	3	rank	kór	kor	known failure
+Hc63033c44f91	3	c93904c00f	szabalyos ez a kor	szabályos ez a kör	3	rank	kör	kor	known failure
+Hc097dd399477	4	c82ed18cd6	meg mindig varok	még mindig várok	0	rank	még	meg	known failure
+H08ba4d676fa1	4	c82ed18cd6	meg kell csinalni	meg kell csinálni	0	rank	meg	meg	required
+Hfcb9e7771614	4	c440eb4427	meg egy perc	még egy perc	0	rank	még	meg	known failure
+Hd063cc70e96e	4	c440eb4427	meg fogom nezni	meg fogom nézni	0	rank	meg	meg	required
+H38898721bedc	4	7c63e23c62	meg nem tudom	még nem tudom	0	rank	még	meg	known failure
+H1787a12d5401	4	7c63e23c62	meg akarom venni	meg akarom venni	0	rank	meg	meg	required
+Hc9ca200badef	4	a5207dc0d9	a kor sugara	a kör sugara	1	rank	kör	kor	known failure
+Hc56d75b13eca	4	a5207dc0d9	a kor nem szamit	a kor nem számít	1	rank	kor	kor	required
+Ha3c0ee56f531	4	ee9b9186eb	akar holnap is	akár holnap is	0	rank	akár	akar	known failure
+Hb81d9781b856	4	ee9b9186eb	akar jonni	akar jönni	0	rank	akar	akar	required
+He147e544c97d	4	f661f00101	a sor habzik	a sör habzik	1	rank	sör	sor	known failure
+Habcde3f497aa	4	f661f00101	a sor kigyozik	a sor kígyózik	1	rank	sor	sor	required
+H401eec6cc444	4	90b7540d18	a sort megittam	a sört megittam	1	rank	sört	sört	required
+H85b67734b46b	4	90b7540d18	a sort elolvastam	a sort elolvastam	1	rank	sort	sört	known failure
+H5f081c0e81fc	4	556f578ae9	a bor erjed	a bor erjed	1	rank	bor	bor	required
+Hfc180518a21c	4	556f578ae9	a bor viszket	a bőr viszket	1	rank	bőr	bor	known failure
+Ha34d75e00412	4	da124f93b0	a kar megterult	a kár megtérült	1	rank	kár	kár	required
+H60feeea6bab9	4	da124f93b0	a kar eltort	a kar eltört	1	rank	kar	kár	known failure
+H33e9b61110ed	4	85c9aca265	az agy nyikorog	az ágy nyikorog	1	rank	ágy	ágy	required
+Hbb91f2941437	4	85c9aca265	az agy gondolkodik	az agy gondolkodik	1	rank	agy	ágy	known failure
+Hb93e08221581	4	425b9281ae	kerek egy kavet	kérek egy kávét	0	rank	kérek	kérek	required
+Hfc6b7305e9df	4	425b9281ae	kerek az asztal	kerek az asztal	0	rank	kerek	kérek	known failure
+He1f3da3ffcf6	4	fcee2740a8	a kerek forog	a kerék forog	1	rank	kerék	kérek	known failure
+H8009481d6a17	4	fcee2740a8	a kerek labda	a kerek labda	1	rank	kerek	kérek	known failure
+H0b29fe10a4a3	4	cb20072af0	hat ora van	hat óra van	0	rank	hat	hát	known failure
+H584fc3fbb3b8	4	cb20072af0	hat persze	hát persze	0	rank	hát	hát	required
+H5e86e7d07a2f	4	89e3ed74ac	fel kell kelni	fel kell kelni	0	rank	fel	fel	required
+H937dbb85be80	4	89e3ed74ac	fel nyolc van	fél nyolc van	0	rank	fél	fel	known failure
+Had7e8304e37f	4	78468643c2	el kell menni	el kell menni	0	rank	el	el	required
+H99b945af5ec5	4	78468643c2	el es virul	él és virul	0	rank	él	el	known failure
+H9da8707423bd	4	718cf76e44	a kert zold	a kert zöld	1	rank	kert	kert	required
+H94522defb0f8	4	718cf76e44	a kert osszeg	a kért összeg	1	rank	kért	kert	known failure
+H7b431f53ce49	4	8ad134389a	a lap elszakadt	a lap elszakadt	1	rank	lap	lap	required
+H5004d76340e3	4	8ad134389a	a lap kiszaradt	a láp kiszáradt	1	rank	láp	lap	known failure
+Ha82afde2e78f	4	5434c1917a	a torok faj	a torok fáj	1	rank	torok	török	known failure
+Hefcc708e894e	4	5434c1917a	a torok nyelv	a török nyelv	1	rank	török	török	required
+H1b3d96359738	4	337a427fe4	vagy te jossz	vagy te jössz	0	rank	vagy	vagy	required
+H2c13a502c0e7	4	337a427fe4	vagy es szerelem	vágy és szerelem	0	rank	vágy	vagy	known failure
+Hde450447bd93	4	5bf22aef42	a kor terjed	a kór terjed	1	rank	kór	kor	known failure
+H9e7999835337	4	5bf22aef42	a kor kerulete	a kör kerülete	1	rank	kör	kor	known failure
+Hd319ef7a4179	5	f4324afacd	a pincertol szeretnek kerni ma meg egy sort	a pincértől szeretnék kérni ma még egy sört	7	rank	sört	sört	required
+Ha21a67e4af56	5	f4324afacd	a tablazatba szeretnek beszurni ma meg egy sort	a táblázatba szeretnék beszúrni ma még egy sort	7	rank	sort	sört	known failure
+Hddfa21a2ec82	5	128b5b8a37	a kocsmaban ittam tegnap meg egy sort	a kocsmában ittam tegnap még egy sört	6	rank	sört	sört	required
+He3ba79445cee	5	128b5b8a37	a forraskodbol toroltem tegnap meg egy sort	a forráskódból töröltem tegnap még egy sort	6	rank	sort	sört	known failure
+H5b14b6e06ab2	5	74eaf93a5e	megiszom ma este az utolso sort	megiszom ma este az utolsó sört	5	rank	sört	sört	required
+Hd446d43d921e	5	74eaf93a5e	elolvasom ma este az utolso sort	elolvasom ma este az utolsó sort	5	rank	sort	sört	known failure
+He38937d6ce59	5	2af632668c	megkostolom en is ezt a sort	megkóstolom én is ezt a sört	5	rank	sört	sört	required
+H765f8d1c4b82	5	2af632668c	atirom en is ezt a sort	átírom én is ezt a sort	5	rank	sort	sört	known failure
+H6b9e0fd41514	5	789764c6bc	rendelj nekem is meg egy sort	rendelj nekem is még egy sört	5	rank	sört	sört	required
+Hac6baf8ac512	5	789764c6bc	irj nekem is meg egy sort	írj nekem is még egy sort	5	rank	sort	sört	known failure
+H1b896abc74ec	5	2c43ab2afb	hutsd le nekem ezt a sort	hűtsd le nekem ezt a sört	5	rank	sört	sört	required
+H66ec7bef84e9	5	2c43ab2afb	masold le nekem ezt a sort	másold le nekem ezt a sort	5	rank	sort	sört	known failure
+H9e321b1f682a	5	3abaedc632	habzik meg mindig ez a sor	habzik még mindig ez a sör	5	rank	sör	sor	known failure
+H6f39f40f5aaf	5	3abaedc632	kigyozik meg mindig ez a sor	kígyózik még mindig ez a sor	5	rank	sor	sor	required
+H06c441b85a2d	5	29bace782d	viszket most is a bor	viszket most is a bőr	4	rank	bőr	bor	known failure
+H239fb09ee156	5	29bace782d	erjed most is a bor	erjed most is a bor	4	rank	bor	bor	required
+Hc6a61ff50dae	5	28b6007853	elfogyott mar az osszes bor	elfogyott már az összes bor	4	rank	bor	bor	required
+H6733ccb65045	5	28b6007853	kiszaradt mar az osszes bor	kiszáradt már az összes bőr	4	rank	bőr	bor	known failure
+H3ba3a112786e	5	683421985e	alvashoz szukseges ez az agy	alváshoz szükséges ez az ágy	4	rank	ágy	ágy	required
+Hc49db3c79d03	5	683421985e	gondolkodashoz szukseges ez az agy	gondolkodáshoz szükséges ez az agy	4	rank	agy	ágy	known failure
+H2162452ec26e	5	8b02f1889b	aludtam mar ebben az agyban	aludtam már ebben az ágyban	4	rank	ágyban	ágyban	required
+H427d391a0bf6	5	8b02f1889b	idegsejtek vannak mar ebben az agyban	idegsejtek vannak már ebben az agyban	5	rank	agyban	ágyban	known failure
+Hee9ce1e43d5b	5	bcd439c43c	megterult vegul a teljes kar	megtérült végül a teljes kár	4	rank	kár	kár	required
+Hd28b601c2875	5	bcd439c43c	eltort vegul a teljes kar	eltört végül a teljes kar	4	rank	kar	kár	known failure
+H0dc1947fe348	5	1ade8db086	izmos lett azota a kar	izmos lett azóta a kar	4	rank	kar	kár	known failure
+H68846afd4e7c	5	1ade8db086	jelentos lett azota a kar	jelentős lett azóta a kár	4	rank	kár	kár	required
+H4fb27017c014	5	797cdefb65	bezarult most vegre ez a kor	bezárult most végre ez a kör	5	rank	kör	kor	known failure
+H084d94ab6453	5	797cdefb65	veget ert most vegre ez a kor	véget ért most végre ez a kor	6	rank	kor	kor	required
+H192001f28fc2	5	e5bfaa79db	terjed nalunk is ez a kor	terjed nálunk is ez a kór	5	rank	kór	kor	known failure
+H746ad6d7aa13	5	e5bfaa79db	bezarul nalunk is ez a kor	bezárul nálunk is ez a kör	5	rank	kör	kor	known failure
+H1d7b97f1de98	5	6b5fe34cba	gyurott maradt ez a lap	gyűrött maradt ez a lap	4	rank	lap	lap	required
+Hb679759dd61e	5	6b5fe34cba	mocsaras maradt ez a lap	mocsaras maradt ez a láp	4	rank	láp	lap	known failure
+H289f0d5c4c12	5	932ef9a3f5	olvashatatlan lett vegul a lap	olvashatatlan lett végül a lap	4	rank	lap	lap	required
+H63c2bdd5a60b	5	932ef9a3f5	jarhatatlan lett vegul a lap	járhatatlan lett végül a láp	4	rank	láp	lap	known failure
+H98af47fa51b4	5	9bb2f264b7	nyikorog mar megint az agy	nyikorog már megint az ágy	4	rank	ágy	ágy	required
+H91c44763d531	5	9bb2f264b7	dolgozik mar megint az agy	dolgozik már megint az agy	4	rank	agy	ágy	known failure
+He94251c3abc1	5	10577752d6	bevehetetlen volt akkoriban a var	bevehetetlen volt akkoriban a vár	4	rank	vár	vár	required
+H259902a66595	5	10577752d6	veres volt akkoriban a var	véres volt akkoriban a var	4	rank	var	vár	known failure
+H0ce2f6affc5a	5	a8eb9a61b0	a borasz szerint jo minosegu ez a bor	a borász szerint jó minőségű ez a bor	7	rank	bor	bor	required
+H13d743f046b7	5	a8eb9a61b0	a timar szerint jo minosegu ez a bor	a tímár szerint jó minőségű ez a bőr	7	rank	bőr	bor	known failure
+H0deb3d0fa804	E		please sort the list	please sort the list	3	rank	please sort the list 		unverified
+He770da0ac8e1	E		I am in the car	I am in the car	4	rank	I am in the car 		unverified
+Hde37b3a6e9b1	E		at the bar	at the bar	2	rank	at the bar 		unverified
+H9fcdb5cc3c2f	E		git push origin main	git push origin main	3	rank	git push origin main 		unverified
+H8c0217c22095	E		my name is Peter	my name is Peter	3	rank	my name is Peter 		unverified
+H27ce711e71ee	E		she wore a hat	she wore a hat	3	rank	she wore a hat 		unverified
+H05dc40a32e57	E		most of the time	most of the time	3	rank	most of the time 		unverified
+H16bd6910caca	E		open the van	open the van	2	rank	open the van 		unverified
+Ha40e1bff68c2	E		this is a test	this is a test	3	rank	this is a test 		unverified
+Hd67817142d59	E		I am ready	I am ready	2	rank	I am ready 		unverified
+H0e8cd45dba9d	E		sort by name	sort by name	2	rank	sort by name 		unverified
+H67fc03370cd3	E		we need a plan	we need a plan	3	rank	we need a plan 		unverified
+Hea8b3abec143	E		meet me at the bar	meet me at the bar	4	rank	meet me at the bar 		unverified
+H8c19e059f679	E		send a message	send a message	2	rank	send a message 		unverified
+H22e0a7198c25	E		the build is green	the build is green	3	rank	the build is green 		unverified
+H8c12232c048c	E		turn off the light	turn off the light	3	rank	turn off the light 		unverified
+H97794897d658	E		show me the logs	show me the logs	3	rank	show me the logs 		unverified
+H722b80c289ba	E		can you help me	can you help me	3	rank	can you help me 		unverified
+H1b2be0d2e562	E		run the tests	run the tests	2	rank	run the tests 		unverified
+Hebf374452733	E		I like this song	I like this song	3	rank	I like this song 		unverified
+Ha67476b9c9e4	M		after the meeting koszonom	after the meeting köszönöm	3	rank	after the meeting köszönöm 		unverified
+Hfd55e6a3e8c6	M		a meeting utan kuldom a linket	a meeting után küldöm a linket	5	rank	a meeting után küldöm a linket 		unverified
+Hc8c1e1968955	M		please sort the list koszonom szepen	please sort the list köszönöm szépen	5	rank	please sort the list köszönöm szépen 		unverified
+Hc317b6e7953c	M		thanks kesobb talalkozunk	thanks később találkozunk	2	rank	thanks később találkozunk 		unverified
+H5fea10efee56	M		sorry meg dolgozom	sorry még dolgozom	2	rank	sorry még dolgozom 		unverified
+H35a837a3c1d7	M		a build kesz	a build kész	2	rank	a build kész 		unverified
+H4fc342a60870	M		a link mukodik	a link működik	2	rank	a link működik 		unverified
+Hf0ef6b5c31fc	M		a server ujra mukodik	a server újra működik	3	rank	a server újra működik 		unverified
+H4d4f79df5ed7	M		a backup elkeszult	a backup elkészült	2	rank	a backup elkészült 		unverified
+Hbedf3ff93116	M		a ticket meg nyitva van	a ticket még nyitva van	4	rank	a ticket még nyitva van 		unverified

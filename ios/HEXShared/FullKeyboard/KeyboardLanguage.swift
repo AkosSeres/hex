@@ -1068,11 +1068,17 @@ nonisolated struct KeyboardLanguageList: Equatable, Sendable {
     /// (`available` is `UITextChecker.availableLanguages`). Nil for Cyrillic, or with one
     /// language: a layout without a dictionary (Serbian) would otherwise see every word as a
     /// typo of the other language.
-    func partner(available: [String]) -> KeyboardLanguage? {
-        guard current.isLatin, current.spellCheckLanguage(available: available) != nil else { return nil }
-        return languages.first {
-            $0.isLatin && $0.baseLanguage != current.baseLanguage
-                && $0.spellCheckLanguage(available: available) != nil
+    /// For HU–EN only, a complete bundled Hungarian lexicon can stand in for iOS's.
+    func partner(available: [String], bundledHungarian: Bool = false) -> KeyboardLanguage? {
+        guard current.isLatin else { return nil }
+        let currentHasDictionary = current.spellCheckLanguage(available: available) != nil
+        return languages.first { other in
+            guard other.isLatin, other.baseLanguage != current.baseLanguage else { return false }
+            let otherHasDictionary = other.spellCheckLanguage(available: available) != nil
+            if currentHasDictionary && otherHasDictionary { return true }
+            guard bundledHungarian else { return false }
+            return (current == .hungarian && other == .english && otherHasDictionary)
+                || (current == .english && other == .hungarian && currentHasDictionary)
         }
     }
 }

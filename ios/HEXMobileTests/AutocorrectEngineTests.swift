@@ -885,7 +885,7 @@ final class AutocorrectEngineTests: XCTestCase {
     }
 
     /// Polish types with iOS's pl dictionary, and missing diacritics are the cheapest fix there
-    /// is, however many a word lacks ("zolw" -> "żółw", "maly" -> "mały": ł has no
+    /// however many a word lacks ("zolw" -> "żółw", "maly" -> "mały": ł has no
     /// decomposition), as a missing Spanish accent is; other languages keep one edit. The
     /// iOS 27.2 simulator lists pl_PL but its checker flags no word and offers no Polish
     /// guess, so the fixes run against a stub dictionary answering as an iPhone's would.
@@ -1010,8 +1010,229 @@ final class AutocorrectEngineTests: XCTestCase {
         XCTAssertTrue(slovak.suggestions(beforeInput: "", field: .text, autocorrectionType: .default).isEmpty)
     }
 
-    /// Hungarian types with iOS's hu dictionary, and a missing accent is the cheapest fix there
-    /// is, however many a word lacks ("koszonom" -> "köszönöm", "kesobb" -> "később"); ő and ű
+    func testHungarianAssetsAndAccentKeys() throws {
+        for name in ["HungarianCredits", "HungarianSource"] {
+            XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "txt"), name)
+        }
+        let model = try XCTUnwrap(TypingDecoderModel.bundled("hu"))
+        XCTAssertEqual(model.language, "hu")
+        for (accent, base) in zip("áéíóöőúüű", "aeiooouuu") {
+            let code = try XCTUnwrap(model.codes[accent])
+            let baseCode = try XCTUnwrap(model.codes[base])
+            XCTAssertEqual(model.baseCodes[Int(code)], baseCode)
+        }
+        XCTAssertEqual(model.nextWords(after: "köszönöm", allowing: { _ in true }).first, "szépen")
+        let checker = SystemTextChecker()
+        let hu = AutocorrectEngine(checker: checker, learnedWords: LearnedWordsStore(defaults: defaults))
+        hu.setLanguage(.hungarian, available: ["en_US"])
+        XCTAssertFalse(hu.hasDictionary)
+        XCTAssertTrue(hu.hasWords)
+        for word in ["köszönöm", "meg", "még", "sort", "sört", "mar", "már", "Budapest"] {
+            XCTAssertTrue(checker.isWordValid(word), word)
+        }
+        XCTAssertFalse(checker.isWordValid("koszonom"))
+        XCTAssertFalse(checker.isWordValid("budapest"))
+    }
+
+    private func checkHungarianTaps(_ primary: KeyboardLanguage, layout: KeyboardLetterLayout,
+                                    input: String = "please sort the list koszonom szepen",
+                                    expected: String = "please sort the list köszönöm szépen",
+                                    probe: String? = nil) throws {
+        let other: KeyboardLanguage = primary == .english ? .hungarian : .english
+        let available = ["en_US"] // deliberately no Apple Hungarian dictionary
+        let list = KeyboardLanguageList.resolve(chosen: [primary, other], stored: primary, automatic: .english)
+        XCTAssertEqual(list.partner(available: available, bundledHungarian: true), other)
+        XCTAssertNil(list.partner(available: available, bundledHungarian: false))
+        engine.language = primary
+        engine.letterLayout = layout
+        let ac = engine.autocorrect
+        ac.setLanguage(primary, available: available)
+        ac.setPartner(other, available: available)
+        let partner = try XCTUnwrap(ac.partner)
+        ac.decoder = TypingDecoder(model: try XCTUnwrap(TypingDecoderModel.bundled(primary.rawValue)))
+        partner.decoder = TypingDecoder(model: try XCTUnwrap(TypingDecoderModel.bundled(other.rawValue)))
+        typeWord(input + " ")
+        if let probe {
+            let payload = Data(target.text.utf8).base64EncodedString()
+            print("HUPROBE \(probe) \(payload)")
+        } else {
+            XCTAssertEqual(target.text, expected + " ", input)
+        }
+    }
+
+    func testHungarianFirstQwertz() throws { try checkHungarianTaps(.hungarian, layout: .own) }
+    func testHungarianFirstQwerty() throws { try checkHungarianTaps(.hungarian, layout: .qwerty) }
+    func testEnglishFirstHungarian() throws { try checkHungarianTaps(.english, layout: .qwerty) }
+
+    func testHUThanks() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "koszonom", expected: "köszönöm")
+    }
+
+    func testHUWelcome() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szivesen", expected: "szívesen")
+    }
+
+    func testHULater() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kesobb", expected: "később")
+    }
+
+    func testHUMeet() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "talalkozunk", expected: "találkozunk")
+    }
+
+    func testHUWorks() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "mukodik", expected: "működik")
+    }
+
+    func testHUBeautiful() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gyonyoru", expected: "gyönyörű")
+    }
+
+    func testHUHappy() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "orulok", expected: "örülök")
+    }
+
+    func testHUThanksHelp() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "koszonom szepen a segitseget", expected: "köszönöm szépen a segítséget")
+    }
+
+    func testHUKeepMeg() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg", expected: "meg")
+    }
+
+    func testHUKeepAkar() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "nem akar", expected: "nem akar")
+    }
+
+    func testHUKeepSort() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "please sort the list", expected: "please sort the list")
+    }
+
+    func testHUKeepAm() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "I am in the car", expected: "I am in the car")
+    }
+
+    func testHUKeepBar() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "at the bar", expected: "at the bar")
+    }
+
+    func testHUKeepCode() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "git push origin main", expected: "git push origin main")
+    }
+
+    func testHUKeepName() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "my name is Peter", expected: "my name is Peter")
+    }
+
+    func testHUKeepLater() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "see you later", expected: "see you later")
+    }
+
+    func testHUKeepLet() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "let me know", expected: "let me know")
+    }
+
+    func testHUMixed() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "after the meeting koszonom", expected: "after the meeting köszönöm")
+    }
+
+    func testHUMeeting() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a meeting utan kuldom a linket", expected: "a meeting után küldöm a linket")
+    }
+
+    private func requireHUChallenges() throws {
+#if !HU_SIMULATOR_BENCHMARK
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HEX_HU_CHALLENGES"] == "1", "Exploratory target, not baseline parity")
+#endif
+    }
+
+    func testHUTypo() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "koszonon", expected: "köszönöm")
+    }
+
+    func testHUMore() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "van meg", expected: "van még")
+    }
+
+    func testHUDid() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "tette meg", expected: "tette meg")
+    }
+
+    func testHUDo() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "csinald meg", expected: "csináld meg")
+    }
+
+    func testHUYet() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg nem tudom", expected: "még nem tudom")
+    }
+
+    func testHUMust() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg kell csinalni", expected: "meg kell csinálni")
+    }
+
+    func testHUMinute() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg egy perc", expected: "még egy perc")
+    }
+
+    func testHULook() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg fogom nezni", expected: "meg fogom nézni")
+    }
+
+    func testHUStill() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg mindig", expected: "még mindig")
+    }
+
+    func testHUTomorrow() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "akar holnap is", expected: "akár holnap is")
+    }
+
+    func testHUWant() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "nem akar jonni", expected: "nem akar jönni")
+    }
+
+    func testHUCircle() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kor sugara", expected: "a kör sugara")
+    }
+
+    func testHUAge() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kor nem szamit", expected: "a kor nem számít")
+    }
+
+    func testHUBeer() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kerek egy sort", expected: "kérek egy sört")
+    }
+
+    func testHULine() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "irok egy sort", expected: "írok egy sort")
+    }
+
+    func testHUName() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "Szia Peter", expected: "Szia Péter")
+    }
+
+    func testHUWell() throws {
+        try requireHUChallenges()
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hat nem tudom", expected: "hát nem tudom")
+    }
+
+    /// The dictionary-only fallback treats a missing accent as the cheapest fix
+    /// however many a word lacks ("koszonom" -> "köszönöm", "kesobb" -> "később"); ő and ű
     /// are o and u with the combining double acute, so each is one edit like á or é, where
     /// another language's layout counts an edit per accent. A two-letter non-word takes its
     /// accent too ("es" -> "és"). A word of its own is never accented ("meg", "kor" stay though
@@ -1027,7 +1248,7 @@ final class AutocorrectEngineTests: XCTestCase {
         XCTAssertNil(AutocorrectEngine.singleEditKeyboardCost(from: "kesobb", to: "később", language: .english), "two edits elsewhere")
         engine.language = .hungarian
         XCTAssertEqual(engine.autocorrect.language, .hungarian)
-        XCTAssertNil(engine.autocorrect.decoder, "no Hungarian typing model")
+        XCTAssertNil(engine.autocorrect.decoder, "the bare engine has no view to install a decoder")
         XCTAssertEqual(AutocorrectEngine.sentenceStarters(.hungarian).count, 3)
         XCTAssertEqual(AutocorrectEngine.clauseStarters(.hungarian).count, 3)
         XCTAssertEqual(AutocorrectEngine.commonWords(.hungarian).count, 6)
@@ -2809,3 +3030,818 @@ extension AutocorrectEngineTests {
         XCTAssertNotEqual(engine.autocorrect.decoderKeys, engine.autocorrect.decoderBaselineKeys)
     }
 }
+
+// BEGIN GENERATED HU PROBES
+extension AutocorrectEngineTests {
+    func testHUProbeH8ae65ad4fa94() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "koszonom", expected: "köszönöm", probe: "H8ae65ad4fa94")
+    }
+    func testHUProbeH3a230332e80d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szepen", expected: "szépen", probe: "H3a230332e80d")
+    }
+    func testHUProbeH0ff7b793852a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szivesen", expected: "szívesen", probe: "H0ff7b793852a")
+    }
+    func testHUProbeH009608e36ead() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gyonyoru", expected: "gyönyörű", probe: "H009608e36ead")
+    }
+    func testHUProbeH0fd232ec8590() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "mukodik", expected: "működik", probe: "H0fd232ec8590")
+    }
+    func testHUProbeHc629aff6e762() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "talalkozunk", expected: "találkozunk", probe: "Hc629aff6e762")
+    }
+    func testHUProbeHed2a6ccfd58a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kesobb", expected: "később", probe: "Hed2a6ccfd58a")
+    }
+    func testHUProbeHb081d6c97900() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "orulok", expected: "örülök", probe: "Hb081d6c97900")
+    }
+    func testHUProbeHb95fa414ef0c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "segitseget", expected: "segítséget", probe: "Hb95fa414ef0c")
+    }
+    func testHUProbeHadfb2248cd0a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "udvozlom", expected: "üdvözlöm", probe: "Hadfb2248cd0a")
+    }
+    func testHUProbeH0d00db4cb499() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hetfon", expected: "hétfőn", probe: "H0d00db4cb499")
+    }
+    func testHUProbeH1ec5648d0a66() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "keddenkent", expected: "keddenként", probe: "H1ec5648d0a66")
+    }
+    func testHUProbeH22724c03af51() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "penteken", expected: "pénteken", probe: "H22724c03af51")
+    }
+    func testHUProbeHb347cd09e22b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szombatonkent", expected: "szombatonként", probe: "Hb347cd09e22b")
+    }
+    func testHUProbeHc070da37bbd8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "delelott", expected: "délelőtt", probe: "Hc070da37bbd8")
+    }
+    func testHUProbeHc20ba40c62d5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "delutan", expected: "délután", probe: "Hc20ba40c62d5")
+    }
+    func testHUProbeH80ccb5a1c3b2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "estenkent", expected: "esténként", probe: "H80ccb5a1c3b2")
+    }
+    func testHUProbeHb2f60a70612d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "ejszaka", expected: "éjszaka", probe: "Hb2f60a70612d")
+    }
+    func testHUProbeH2c2efd0dd555() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "jovore", expected: "jövőre", probe: "H2c2efd0dd555")
+    }
+    func testHUProbeHedf28615a7d6() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "holnaputan", expected: "holnapután", probe: "Hedf28615a7d6")
+    }
+    func testHUProbeH57ef7587f2d6() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "telefonalok", expected: "telefonálok", probe: "H57ef7587f2d6")
+    }
+    func testHUProbeHef3a3a8b9683() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "uzenetet", expected: "üzenetet", probe: "Hef3a3a8b9683")
+    }
+    func testHUProbeH716ad334fc60() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kuldom", expected: "küldöm", probe: "H716ad334fc60")
+    }
+    func testHUProbeH1f5f455fd4a7() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "erkezem", expected: "érkezem", probe: "H1f5f455fd4a7")
+    }
+    func testHUProbeH2e345be54252() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "visszairok", expected: "visszaírok", probe: "H2e345be54252")
+    }
+    func testHUProbeHa67369542f0d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kepernyo", expected: "képernyő", probe: "Ha67369542f0d")
+    }
+    func testHUProbeH587a9cda7180() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bongeszo", expected: "böngésző", probe: "H587a9cda7180")
+    }
+    func testHUProbeHea19b0bd8f3e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "beallitasok", expected: "beállítások", probe: "Hea19b0bd8f3e")
+    }
+    func testHUProbeHae8243e07387() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "frissites", expected: "frissítés", probe: "Hae8243e07387")
+    }
+    func testHUProbeH0b7581ba7a1f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "halozat", expected: "hálózat", probe: "H0b7581ba7a1f")
+    }
+    func testHUProbeH2158f2bc95f6() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "repulogep", expected: "repülőgép", probe: "H2158f2bc95f6")
+    }
+    func testHUProbeHa49ffc194de4() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "palyaudvar", expected: "pályaudvar", probe: "Ha49ffc194de4")
+    }
+    func testHUProbeHbdd8b8141f07() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "villamoson", expected: "villamoson", probe: "Hbdd8b8141f07")
+    }
+    func testHUProbeHf3cf9c3cdb0d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "repuloter", expected: "repülőtér", probe: "Hf3cf9c3cdb0d")
+    }
+    func testHUProbeHe9153cc5cabb() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gyumolcs", expected: "gyümölcs", probe: "He9153cc5cabb")
+    }
+    func testHUProbeHf5cbd31eddc4() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "zoldseg", expected: "zöldség", probe: "Hf5cbd31eddc4")
+    }
+    func testHUProbeH1faf77f52677() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "torolkozo", expected: "törölköző", probe: "H1faf77f52677")
+    }
+    func testHUProbeH520173f9a0bc() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hutoszekreny", expected: "hűtőszekrény", probe: "H520173f9a0bc")
+    }
+    func testHUProbeH1717a3beb77a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "legyszi", expected: "légyszi", probe: "H1717a3beb77a")
+    }
+    func testHUProbeH53e4b365b411() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bocsanat", expected: "bocsánat", probe: "H53e4b365b411")
+    }
+    func testHUProbeH0c5a6ccc589c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "van meg", expected: "van még", probe: "H0c5a6ccc589c")
+    }
+    func testHUProbeHfedc838231f3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "csinald meg", expected: "csináld meg", probe: "Hfedc838231f3")
+    }
+    func testHUProbeHa4bab3908876() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "nem akar", expected: "nem akar", probe: "Ha4bab3908876")
+    }
+    func testHUProbeH3c86fb69c132() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "lehet akar", expected: "lehet akár", probe: "H3c86fb69c132")
+    }
+    func testHUProbeHd2c5c064ca46() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "nagyon faj", expected: "nagyon fáj", probe: "Hd2c5c064ca46")
+    }
+    func testHUProbeH0c3ba7436dba() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "ritka faj", expected: "ritka faj", probe: "H0c3ba7436dba")
+    }
+    func testHUProbeHced10c68a3b8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "emberi agy", expected: "emberi agy", probe: "Hced10c68a3b8")
+    }
+    func testHUProbeHa5a1cf966657() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kenyelmes agy", expected: "kényelmes ágy", probe: "Ha5a1cf966657")
+    }
+    func testHUProbeH48dd72031cf7() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "sulyos kar", expected: "súlyos kár", probe: "H48dd72031cf7")
+    }
+    func testHUProbeH8eaaafbfbd4f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "izmos kar", expected: "izmos kar", probe: "H8eaaafbfbd4f")
+    }
+    func testHUProbeH91b3f1917521() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "piros ver", expected: "piros vér", probe: "H91b3f1917521")
+    }
+    func testHUProbeH6343e896f0ec() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hevesen ver", expected: "hevesen ver", probe: "H6343e896f0ec")
+    }
+    func testHUProbeHc66c5495bdd7() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "friss sor", expected: "friss sör", probe: "Hc66c5495bdd7")
+    }
+    func testHUProbeH17b84d3afacd() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hosszu sor", expected: "hosszú sor", probe: "H17b84d3afacd")
+    }
+    func testHUProbeH864c8b991e54() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "jo bor", expected: "jó bor", probe: "H864c8b991e54")
+    }
+    func testHUProbeH22da5747157a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "puha bor", expected: "puha bőr", probe: "H22da5747157a")
+    }
+    func testHUProbeH8623954c3776() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "erett szolo", expected: "érett szőlő", probe: "H8623954c3776")
+    }
+    func testHUProbeHd446da0ec7f9() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gitaron jatszott szolo", expected: "gitáron játszott szóló", probe: "Hd446da0ec7f9")
+    }
+    func testHUProbeHe5a42051ea19() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "erett kor", expected: "érett kor", probe: "He5a42051ea19")
+    }
+    func testHUProbeH02bfa130c7ee() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szabalyos kor", expected: "szabályos kör", probe: "H02bfa130c7ee")
+    }
+    func testHUProbeH0e0c65f57c72() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "eles tor", expected: "éles tőr", probe: "H0e0c65f57c72")
+    }
+    func testHUProbeH9e92179fb6fa() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "konnyen tor", expected: "könnyen tör", probe: "H9e92179fb6fa")
+    }
+    func testHUProbeH94bb89307d8d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "eros szel", expected: "erős szél", probe: "H94bb89307d8d")
+    }
+    func testHUProbeH5895fd59aed2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kenyeret szel", expected: "kenyeret szel", probe: "H5895fd59aed2")
+    }
+    func testHUProbeHe84588192e45() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "negyzetracsos lap", expected: "négyzetrácsos lap", probe: "He84588192e45")
+    }
+    func testHUProbeHe2236b8d07e3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "mocsaras lap", expected: "mocsaras láp", probe: "He2236b8d07e3")
+    }
+    func testHUProbeHc61ffaad5faa() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "forgo kerek", expected: "forgó kerék", probe: "Hc61ffaad5faa")
+    }
+    func testHUProbeH19ca7ff57a1c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "segitseget kerek", expected: "segítséget kérek", probe: "H19ca7ff57a1c")
+    }
+    func testHUProbeH08f101651d75() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "ennek orult", expected: "ennek örült", probe: "H08f101651d75")
+    }
+    func testHUProbeHcab187f91f8c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "teljesen orult", expected: "teljesen őrült", probe: "Hcab187f91f8c")
+    }
+    func testHUProbeH21bf513eb270() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "zold kert", expected: "zöld kert", probe: "H21bf513eb270")
+    }
+    func testHUProbeH5986acb2c9d9() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "segitseget kert", expected: "segítséget kért", probe: "H5986acb2c9d9")
+    }
+    func testHUProbeH597b58d70fbf() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "sult hus", expected: "sült hús", probe: "H597b58d70fbf")
+    }
+    func testHUProbeH92834d80dc35() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kellemesen hus", expected: "kellemesen hűs", probe: "H92834d80dc35")
+    }
+    func testHUProbeH4afd2a6715cf() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "boldogan el", expected: "boldogan él", probe: "H4afd2a6715cf")
+    }
+    func testHUProbeH3b35853fa127() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "menj el", expected: "menj el", probe: "H3b35853fa127")
+    }
+    func testHUProbeHdf6bee646574() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "nagyon fel", expected: "nagyon fél", probe: "Hdf6bee646574")
+    }
+    func testHUProbeHc2959cee5863() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kelj fel", expected: "kelj fel", probe: "Hc2959cee5863")
+    }
+    func testHUProbeH26404165e9a5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "te vagy", expected: "te vagy", probe: "H26404165e9a5")
+    }
+    func testHUProbeH39071cd18a65() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "titkos vagy", expected: "titkos vágy", probe: "H39071cd18a65")
+    }
+    func testHUProbeH98cf6b1a8932() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kerek egy sort", expected: "kérek egy sört", probe: "H98cf6b1a8932")
+    }
+    func testHUProbeH23f3398ea9b0() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "irok egy sort", expected: "írok egy sort", probe: "H23f3398ea9b0")
+    }
+    func testHUProbeHb8fc3b00e162() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "iszom egy sort", expected: "iszom egy sört", probe: "Hb8fc3b00e162")
+    }
+    func testHUProbeHe07781f594ff() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "torlok egy sort", expected: "törlök egy sort", probe: "He07781f594ff")
+    }
+    func testHUProbeH63bc2343593f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megiszom a sort", expected: "megiszom a sört", probe: "H63bc2343593f")
+    }
+    func testHUProbeH78243cacfff0() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elolvasom a sort", expected: "elolvasom a sort", probe: "H78243cacfff0")
+    }
+    func testHUProbeH9bce3ea84227() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "alszom az agyban", expected: "alszom az ágyban", probe: "H9bce3ea84227")
+    }
+    func testHUProbeHb02fb1a2ad4b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "idegsejtek az agyban", expected: "idegsejtek az agyban", probe: "Hb02fb1a2ad4b")
+    }
+    func testHUProbeH31b2f67e83e2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "nyikorog az agy", expected: "nyikorog az ágy", probe: "H31b2f67e83e2")
+    }
+    func testHUProbeH95da6ed764c2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gondolkodik az agy", expected: "gondolkodik az agy", probe: "H95da6ed764c2")
+    }
+    func testHUProbeHabdc734fc975() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "orsocsont es kar", expected: "orsócsont és kar", probe: "Habdc734fc975")
+    }
+    func testHUProbeH1f462e2977b3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "veszteseg es kar", expected: "veszteség és kár", probe: "H1f462e2977b3")
+    }
+    func testHUProbeH49bc0a63b09c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "habzik a sor", expected: "habzik a sör", probe: "H49bc0a63b09c")
+    }
+    func testHUProbeHe5bcf9e7fbba() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "halad a sor", expected: "halad a sor", probe: "He5bcf9e7fbba")
+    }
+    func testHUProbeH39526035297f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "finom a bor", expected: "finom a bor", probe: "H39526035297f")
+    }
+    func testHUProbeHccc2eb15ac70() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "rugalmas a bor", expected: "rugalmas a bőr", probe: "Hccc2eb15ac70")
+    }
+    func testHUProbeH53bca7a1820b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "erjed a bor", expected: "erjed a bor", probe: "H53bca7a1820b")
+    }
+    func testHUProbeH63a1224c0f34() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "viszket a bor", expected: "viszket a bőr", probe: "H63a1224c0f34")
+    }
+    func testHUProbeHbc7a17ee216e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "rovid a kar", expected: "rövid a kar", probe: "Hbc7a17ee216e")
+    }
+    func testHUProbeH493c92737362() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "jelentos a kar", expected: "jelentős a kár", probe: "H493c92737362")
+    }
+    func testHUProbeH1f5b0e8dd2b5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elmult a kor", expected: "elmúlt a kor", probe: "H1f5b0e8dd2b5")
+    }
+    func testHUProbeH61dc0d3e59d8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bezarult a kor", expected: "bezárult a kör", probe: "H61dc0d3e59d8")
+    }
+    func testHUProbeHaef0acac4dc5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gombolyu es kerek", expected: "gömbölyű és kerek", probe: "Haef0acac4dc5")
+    }
+    func testHUProbeH0bde50f3bfe4() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "abroncs es kerek", expected: "abroncs és kerék", probe: "H0bde50f3bfe4")
+    }
+    func testHUProbeH04e0737fff97() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kiszaradt a lap", expected: "kiszáradt a láp", probe: "H04e0737fff97")
+    }
+    func testHUProbeH328e53848069() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gyurott a lap", expected: "gyűrött a lap", probe: "H328e53848069")
+    }
+    func testHUProbeH0ea635642e83() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "aludtam az agyon", expected: "aludtam az ágyon", probe: "H0ea635642e83")
+    }
+    func testHUProbeH2f68d5023996() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "mutet az agyon", expected: "műtét az agyon", probe: "H2f68d5023996")
+    }
+    func testHUProbeHba7aa2b30182() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "mocsaras a lap", expected: "mocsaras a láp", probe: "Hba7aa2b30182")
+    }
+    func testHUProbeH3c6e32a7bfd8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elszakadt a lap", expected: "elszakadt a lap", probe: "H3c6e32a7bfd8")
+    }
+    func testHUProbeH253386c64c06() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szabalyos a kor", expected: "szabályos a kör", probe: "H253386c64c06")
+    }
+    func testHUProbeH06a5c0dd72c5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szamit a kor", expected: "számít a kor", probe: "H06a5c0dd72c5")
+    }
+    func testHUProbeH252f7a478e8f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "eros a var", expected: "erős a vár", probe: "H252f7a478e8f")
+    }
+    func testHUProbeH2f447bd7047a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "leesett a var", expected: "leesett a var", probe: "H2f447bd7047a")
+    }
+    func testHUProbeHa9995bbf24da() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kiszaradt a bor", expected: "kiszáradt a bőr", probe: "Ha9995bbf24da")
+    }
+    func testHUProbeH747ae5d36f25() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elfogyott a bor", expected: "elfogyott a bor", probe: "H747ae5d36f25")
+    }
+    func testHUProbeHe75fcf86b1ae() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "terjed a kor", expected: "terjed a kór", probe: "He75fcf86b1ae")
+    }
+    func testHUProbeH44c1d15283e3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bezarul a kor", expected: "bezárul a kör", probe: "H44c1d15283e3")
+    }
+    func testHUProbeHe53fb98f9515() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "faj a torok", expected: "fáj a torok", probe: "He53fb98f9515")
+    }
+    func testHUProbeH714855983ab3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "anyanyelve a torok", expected: "anyanyelve a török", probe: "H714855983ab3")
+    }
+    func testHUProbeHb558c6c6c34a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "iszom meg egy sort", expected: "iszom még egy sört", probe: "Hb558c6c6c34a")
+    }
+    func testHUProbeH89932b23eb8e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "irok meg egy sort", expected: "írok még egy sort", probe: "H89932b23eb8e")
+    }
+    func testHUProbeH34f98dc84bce() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "rendelek meg egy sort", expected: "rendelek még egy sört", probe: "H34f98dc84bce")
+    }
+    func testHUProbeH5afb1cd42c6e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "beszurok meg egy sort", expected: "beszúrok még egy sort", probe: "H5afb1cd42c6e")
+    }
+    func testHUProbeHac9e45f25abb() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megiszom az utolso sort", expected: "megiszom az utolsó sört", probe: "Hac9e45f25abb")
+    }
+    func testHUProbeHf46fbb5010a0() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elolvasom az utolso sort", expected: "elolvasom az utolsó sort", probe: "Hf46fbb5010a0")
+    }
+    func testHUProbeH9b76c53a0e2d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "habzik ez a sor", expected: "habzik ez a sör", probe: "H9b76c53a0e2d")
+    }
+    func testHUProbeHfea89812ccc5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kigyozik ez a sor", expected: "kígyózik ez a sor", probe: "Hfea89812ccc5")
+    }
+    func testHUProbeH286466cb7298() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megkostoltam ezt a sort", expected: "megkóstoltam ezt a sört", probe: "H286466cb7298")
+    }
+    func testHUProbeH9ab16fa5ec3a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "atmasoltam ezt a sort", expected: "átmásoltam ezt a sort", probe: "H9ab16fa5ec3a")
+    }
+    func testHUProbeH5d0f4517ad58() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "fozom ezt a sort", expected: "főzöm ezt a sört", probe: "H5d0f4517ad58")
+    }
+    func testHUProbeH739b5eb25a33() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "formazom ezt a sort", expected: "formázom ezt a sort", probe: "H739b5eb25a33")
+    }
+    func testHUProbeHdc88293cc20b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "fekszem ebben az agyban", expected: "fekszem ebben az ágyban", probe: "Hdc88293cc20b")
+    }
+    func testHUProbeH927e7486e839() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "idegsejtek ebben az agyban", expected: "idegsejtek ebben az agyban", probe: "H927e7486e839")
+    }
+    func testHUProbeHcd5ee099d447() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "erjed ez a bor", expected: "erjed ez a bor", probe: "Hcd5ee099d447")
+    }
+    func testHUProbeH4125de4ae688() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "rugalmas ez a bor", expected: "rugalmas ez a bőr", probe: "H4125de4ae688")
+    }
+    func testHUProbeHff200f09bab8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bezarult ez a kor", expected: "bezárult ez a kör", probe: "Hff200f09bab8")
+    }
+    func testHUProbeH5a702596846a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elmult ez a kor", expected: "elmúlt ez a kor", probe: "H5a702596846a")
+    }
+    func testHUProbeH5aaf478e5509() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "jelentos volt a kar", expected: "jelentős volt a kár", probe: "H5aaf478e5509")
+    }
+    func testHUProbeH4963858dcdb5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "izmos volt a kar", expected: "izmos volt a kar", probe: "H4963858dcdb5")
+    }
+    func testHUProbeH1cbc7c10d3bc() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "leszakadt az egyik kar", expected: "leszakadt az egyik kar", probe: "H1cbc7c10d3bc")
+    }
+    func testHUProbeH26ca67b9c72f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megterult az egyik kar", expected: "megtérült az egyik kár", probe: "H26ca67b9c72f")
+    }
+    func testHUProbeHf55640472265() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "viszket itt a bor", expected: "viszket itt a bőr", probe: "Hf55640472265")
+    }
+    func testHUProbeH840827452887() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elfogyott itt a bor", expected: "elfogyott itt a bor", probe: "H840827452887")
+    }
+    func testHUProbeH74575ef9ee63() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kitoltom az elso sort", expected: "kitöltöm az első sört", probe: "H74575ef9ee63")
+    }
+    func testHUProbeHd7d9deeffcc9() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kijelolom az elso sort", expected: "kijelölöm az első sort", probe: "Hd7d9deeffcc9")
+    }
+    func testHUProbeH481aab4e0e14() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megmaradt az utolso var", expected: "megmaradt az utolsó vár", probe: "H481aab4e0e14")
+    }
+    func testHUProbeH63c4b7091c9c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "leesett az utolso var", expected: "leesett az utolsó var", probe: "H63c4b7091c9c")
+    }
+    func testHUProbeHa4e77f4f4cbe() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "alvashoz kell az agy", expected: "alváshoz kell az ágy", probe: "Ha4e77f4f4cbe")
+    }
+    func testHUProbeH5355baf3d361() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gondolkodashoz kell az agy", expected: "gondolkodáshoz kell az agy", probe: "H5355baf3d361")
+    }
+    func testHUProbeH9356861de905() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kenyelmes ez az agy", expected: "kényelmes ez az ágy", probe: "H9356861de905")
+    }
+    func testHUProbeH50b70fbcc115() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "osszetett ez az agy", expected: "összetett ez az agy", probe: "H50b70fbcc115")
+    }
+    func testHUProbeH482b32cbe79e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "romos ez a var", expected: "romos ez a vár", probe: "H482b32cbe79e")
+    }
+    func testHUProbeHcf48e9943fb8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szaraz ez a var", expected: "száraz ez a var", probe: "Hcf48e9943fb8")
+    }
+    func testHUProbeHb2e0f27eefde() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elszakadt ez a lap", expected: "elszakadt ez a lap", probe: "Hb2e0f27eefde")
+    }
+    func testHUProbeH07c565f246db() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "mocsaras ez a lap", expected: "mocsaras ez a láp", probe: "H07c565f246db")
+    }
+    func testHUProbeH24747d344ad2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megterult vegul a kar", expected: "megtérült végül a kár", probe: "H24747d344ad2")
+    }
+    func testHUProbeH678d7a71bb3b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "eltort vegul a kar", expected: "eltört végül a kar", probe: "H678d7a71bb3b")
+    }
+    func testHUProbeHc5a8f5390f4c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "fertozo ez a kor", expected: "fertőző ez a kór", probe: "Hc5a8f5390f4c")
+    }
+    func testHUProbeHc63033c44f91() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "szabalyos ez a kor", expected: "szabályos ez a kör", probe: "Hc63033c44f91")
+    }
+    func testHUProbeHc097dd399477() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg mindig varok", expected: "még mindig várok", probe: "Hc097dd399477")
+    }
+    func testHUProbeH08ba4d676fa1() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg kell csinalni", expected: "meg kell csinálni", probe: "H08ba4d676fa1")
+    }
+    func testHUProbeHfcb9e7771614() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg egy perc", expected: "még egy perc", probe: "Hfcb9e7771614")
+    }
+    func testHUProbeHd063cc70e96e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg fogom nezni", expected: "meg fogom nézni", probe: "Hd063cc70e96e")
+    }
+    func testHUProbeH38898721bedc() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg nem tudom", expected: "még nem tudom", probe: "H38898721bedc")
+    }
+    func testHUProbeH1787a12d5401() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meg akarom venni", expected: "meg akarom venni", probe: "H1787a12d5401")
+    }
+    func testHUProbeHc9ca200badef() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kor sugara", expected: "a kör sugara", probe: "Hc9ca200badef")
+    }
+    func testHUProbeHc56d75b13eca() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kor nem szamit", expected: "a kor nem számít", probe: "Hc56d75b13eca")
+    }
+    func testHUProbeHa3c0ee56f531() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "akar holnap is", expected: "akár holnap is", probe: "Ha3c0ee56f531")
+    }
+    func testHUProbeHb81d9781b856() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "akar jonni", expected: "akar jönni", probe: "Hb81d9781b856")
+    }
+    func testHUProbeHe147e544c97d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a sor habzik", expected: "a sör habzik", probe: "He147e544c97d")
+    }
+    func testHUProbeHabcde3f497aa() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a sor kigyozik", expected: "a sor kígyózik", probe: "Habcde3f497aa")
+    }
+    func testHUProbeH401eec6cc444() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a sort megittam", expected: "a sört megittam", probe: "H401eec6cc444")
+    }
+    func testHUProbeH85b67734b46b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a sort elolvastam", expected: "a sort elolvastam", probe: "H85b67734b46b")
+    }
+    func testHUProbeH5f081c0e81fc() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a bor erjed", expected: "a bor erjed", probe: "H5f081c0e81fc")
+    }
+    func testHUProbeHfc180518a21c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a bor viszket", expected: "a bőr viszket", probe: "Hfc180518a21c")
+    }
+    func testHUProbeHa34d75e00412() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kar megterult", expected: "a kár megtérült", probe: "Ha34d75e00412")
+    }
+    func testHUProbeH60feeea6bab9() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kar eltort", expected: "a kar eltört", probe: "H60feeea6bab9")
+    }
+    func testHUProbeH33e9b61110ed() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "az agy nyikorog", expected: "az ágy nyikorog", probe: "H33e9b61110ed")
+    }
+    func testHUProbeHbb91f2941437() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "az agy gondolkodik", expected: "az agy gondolkodik", probe: "Hbb91f2941437")
+    }
+    func testHUProbeHb93e08221581() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kerek egy kavet", expected: "kérek egy kávét", probe: "Hb93e08221581")
+    }
+    func testHUProbeHfc6b7305e9df() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kerek az asztal", expected: "kerek az asztal", probe: "Hfc6b7305e9df")
+    }
+    func testHUProbeHe1f3da3ffcf6() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kerek forog", expected: "a kerék forog", probe: "He1f3da3ffcf6")
+    }
+    func testHUProbeH8009481d6a17() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kerek labda", expected: "a kerek labda", probe: "H8009481d6a17")
+    }
+    func testHUProbeH0b29fe10a4a3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hat ora van", expected: "hat óra van", probe: "H0b29fe10a4a3")
+    }
+    func testHUProbeH584fc3fbb3b8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hat persze", expected: "hát persze", probe: "H584fc3fbb3b8")
+    }
+    func testHUProbeH5e86e7d07a2f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "fel kell kelni", expected: "fel kell kelni", probe: "H5e86e7d07a2f")
+    }
+    func testHUProbeH937dbb85be80() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "fel nyolc van", expected: "fél nyolc van", probe: "H937dbb85be80")
+    }
+    func testHUProbeHad7e8304e37f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "el kell menni", expected: "el kell menni", probe: "Had7e8304e37f")
+    }
+    func testHUProbeH99b945af5ec5() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "el es virul", expected: "él és virul", probe: "H99b945af5ec5")
+    }
+    func testHUProbeH9da8707423bd() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kert zold", expected: "a kert zöld", probe: "H9da8707423bd")
+    }
+    func testHUProbeH94522defb0f8() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kert osszeg", expected: "a kért összeg", probe: "H94522defb0f8")
+    }
+    func testHUProbeH7b431f53ce49() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a lap elszakadt", expected: "a lap elszakadt", probe: "H7b431f53ce49")
+    }
+    func testHUProbeH5004d76340e3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a lap kiszaradt", expected: "a láp kiszáradt", probe: "H5004d76340e3")
+    }
+    func testHUProbeHa82afde2e78f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a torok faj", expected: "a torok fáj", probe: "Ha82afde2e78f")
+    }
+    func testHUProbeHefcc708e894e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a torok nyelv", expected: "a török nyelv", probe: "Hefcc708e894e")
+    }
+    func testHUProbeH1b3d96359738() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "vagy te jossz", expected: "vagy te jössz", probe: "H1b3d96359738")
+    }
+    func testHUProbeH2c13a502c0e7() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "vagy es szerelem", expected: "vágy és szerelem", probe: "H2c13a502c0e7")
+    }
+    func testHUProbeHde450447bd93() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kor terjed", expected: "a kór terjed", probe: "Hde450447bd93")
+    }
+    func testHUProbeH9e7999835337() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kor kerulete", expected: "a kör kerülete", probe: "H9e7999835337")
+    }
+    func testHUProbeHd319ef7a4179() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a pincertol szeretnek kerni ma meg egy sort", expected: "a pincértől szeretnék kérni ma még egy sört", probe: "Hd319ef7a4179")
+    }
+    func testHUProbeHa21a67e4af56() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a tablazatba szeretnek beszurni ma meg egy sort", expected: "a táblázatba szeretnék beszúrni ma még egy sort", probe: "Ha21a67e4af56")
+    }
+    func testHUProbeHddfa21a2ec82() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a kocsmaban ittam tegnap meg egy sort", expected: "a kocsmában ittam tegnap még egy sört", probe: "Hddfa21a2ec82")
+    }
+    func testHUProbeHe3ba79445cee() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a forraskodbol toroltem tegnap meg egy sort", expected: "a forráskódból töröltem tegnap még egy sort", probe: "He3ba79445cee")
+    }
+    func testHUProbeH5b14b6e06ab2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megiszom ma este az utolso sort", expected: "megiszom ma este az utolsó sört", probe: "H5b14b6e06ab2")
+    }
+    func testHUProbeHd446d43d921e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elolvasom ma este az utolso sort", expected: "elolvasom ma este az utolsó sort", probe: "Hd446d43d921e")
+    }
+    func testHUProbeHe38937d6ce59() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megkostolom en is ezt a sort", expected: "megkóstolom én is ezt a sört", probe: "He38937d6ce59")
+    }
+    func testHUProbeH765f8d1c4b82() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "atirom en is ezt a sort", expected: "átírom én is ezt a sort", probe: "H765f8d1c4b82")
+    }
+    func testHUProbeH6b9e0fd41514() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "rendelj nekem is meg egy sort", expected: "rendelj nekem is még egy sört", probe: "H6b9e0fd41514")
+    }
+    func testHUProbeHac6baf8ac512() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "irj nekem is meg egy sort", expected: "írj nekem is még egy sort", probe: "Hac6baf8ac512")
+    }
+    func testHUProbeH1b896abc74ec() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "hutsd le nekem ezt a sort", expected: "hűtsd le nekem ezt a sört", probe: "H1b896abc74ec")
+    }
+    func testHUProbeH66ec7bef84e9() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "masold le nekem ezt a sort", expected: "másold le nekem ezt a sort", probe: "H66ec7bef84e9")
+    }
+    func testHUProbeH9e321b1f682a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "habzik meg mindig ez a sor", expected: "habzik még mindig ez a sör", probe: "H9e321b1f682a")
+    }
+    func testHUProbeH6f39f40f5aaf() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kigyozik meg mindig ez a sor", expected: "kígyózik még mindig ez a sor", probe: "H6f39f40f5aaf")
+    }
+    func testHUProbeH06c441b85a2d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "viszket most is a bor", expected: "viszket most is a bőr", probe: "H06c441b85a2d")
+    }
+    func testHUProbeH239fb09ee156() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "erjed most is a bor", expected: "erjed most is a bor", probe: "H239fb09ee156")
+    }
+    func testHUProbeHc6a61ff50dae() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "elfogyott mar az osszes bor", expected: "elfogyott már az összes bor", probe: "Hc6a61ff50dae")
+    }
+    func testHUProbeH6733ccb65045() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "kiszaradt mar az osszes bor", expected: "kiszáradt már az összes bőr", probe: "H6733ccb65045")
+    }
+    func testHUProbeH3ba3a112786e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "alvashoz szukseges ez az agy", expected: "alváshoz szükséges ez az ágy", probe: "H3ba3a112786e")
+    }
+    func testHUProbeHc49db3c79d03() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gondolkodashoz szukseges ez az agy", expected: "gondolkodáshoz szükséges ez az agy", probe: "Hc49db3c79d03")
+    }
+    func testHUProbeH2162452ec26e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "aludtam mar ebben az agyban", expected: "aludtam már ebben az ágyban", probe: "H2162452ec26e")
+    }
+    func testHUProbeH427d391a0bf6() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "idegsejtek vannak mar ebben az agyban", expected: "idegsejtek vannak már ebben az agyban", probe: "H427d391a0bf6")
+    }
+    func testHUProbeHee9ce1e43d5b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "megterult vegul a teljes kar", expected: "megtérült végül a teljes kár", probe: "Hee9ce1e43d5b")
+    }
+    func testHUProbeHd28b601c2875() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "eltort vegul a teljes kar", expected: "eltört végül a teljes kar", probe: "Hd28b601c2875")
+    }
+    func testHUProbeH0dc1947fe348() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "izmos lett azota a kar", expected: "izmos lett azóta a kar", probe: "H0dc1947fe348")
+    }
+    func testHUProbeH68846afd4e7c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "jelentos lett azota a kar", expected: "jelentős lett azóta a kár", probe: "H68846afd4e7c")
+    }
+    func testHUProbeH4fb27017c014() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bezarult most vegre ez a kor", expected: "bezárult most végre ez a kör", probe: "H4fb27017c014")
+    }
+    func testHUProbeH084d94ab6453() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "veget ert most vegre ez a kor", expected: "véget ért most végre ez a kor", probe: "H084d94ab6453")
+    }
+    func testHUProbeH192001f28fc2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "terjed nalunk is ez a kor", expected: "terjed nálunk is ez a kór", probe: "H192001f28fc2")
+    }
+    func testHUProbeH746ad6d7aa13() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bezarul nalunk is ez a kor", expected: "bezárul nálunk is ez a kör", probe: "H746ad6d7aa13")
+    }
+    func testHUProbeH1d7b97f1de98() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "gyurott maradt ez a lap", expected: "gyűrött maradt ez a lap", probe: "H1d7b97f1de98")
+    }
+    func testHUProbeHb679759dd61e() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "mocsaras maradt ez a lap", expected: "mocsaras maradt ez a láp", probe: "Hb679759dd61e")
+    }
+    func testHUProbeH289f0d5c4c12() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "olvashatatlan lett vegul a lap", expected: "olvashatatlan lett végül a lap", probe: "H289f0d5c4c12")
+    }
+    func testHUProbeH63c2bdd5a60b() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "jarhatatlan lett vegul a lap", expected: "járhatatlan lett végül a láp", probe: "H63c2bdd5a60b")
+    }
+    func testHUProbeH98af47fa51b4() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "nyikorog mar megint az agy", expected: "nyikorog már megint az ágy", probe: "H98af47fa51b4")
+    }
+    func testHUProbeH91c44763d531() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "dolgozik mar megint az agy", expected: "dolgozik már megint az agy", probe: "H91c44763d531")
+    }
+    func testHUProbeHe94251c3abc1() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "bevehetetlen volt akkoriban a var", expected: "bevehetetlen volt akkoriban a vár", probe: "He94251c3abc1")
+    }
+    func testHUProbeH259902a66595() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "veres volt akkoriban a var", expected: "véres volt akkoriban a var", probe: "H259902a66595")
+    }
+    func testHUProbeH0ce2f6affc5a() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a borasz szerint jo minosegu ez a bor", expected: "a borász szerint jó minőségű ez a bor", probe: "H0ce2f6affc5a")
+    }
+    func testHUProbeH13d743f046b7() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a timar szerint jo minosegu ez a bor", expected: "a tímár szerint jó minőségű ez a bőr", probe: "H13d743f046b7")
+    }
+    func testHUProbeH0deb3d0fa804() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "please sort the list", expected: "please sort the list", probe: "H0deb3d0fa804")
+    }
+    func testHUProbeHe770da0ac8e1() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "I am in the car", expected: "I am in the car", probe: "He770da0ac8e1")
+    }
+    func testHUProbeHde37b3a6e9b1() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "at the bar", expected: "at the bar", probe: "Hde37b3a6e9b1")
+    }
+    func testHUProbeH9fcdb5cc3c2f() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "git push origin main", expected: "git push origin main", probe: "H9fcdb5cc3c2f")
+    }
+    func testHUProbeH8c0217c22095() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "my name is Peter", expected: "my name is Peter", probe: "H8c0217c22095")
+    }
+    func testHUProbeH27ce711e71ee() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "she wore a hat", expected: "she wore a hat", probe: "H27ce711e71ee")
+    }
+    func testHUProbeH05dc40a32e57() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "most of the time", expected: "most of the time", probe: "H05dc40a32e57")
+    }
+    func testHUProbeH16bd6910caca() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "open the van", expected: "open the van", probe: "H16bd6910caca")
+    }
+    func testHUProbeHa40e1bff68c2() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "this is a test", expected: "this is a test", probe: "Ha40e1bff68c2")
+    }
+    func testHUProbeHd67817142d59() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "I am ready", expected: "I am ready", probe: "Hd67817142d59")
+    }
+    func testHUProbeH0e8cd45dba9d() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "sort by name", expected: "sort by name", probe: "H0e8cd45dba9d")
+    }
+    func testHUProbeH67fc03370cd3() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "we need a plan", expected: "we need a plan", probe: "H67fc03370cd3")
+    }
+    func testHUProbeHea8b3abec143() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "meet me at the bar", expected: "meet me at the bar", probe: "Hea8b3abec143")
+    }
+    func testHUProbeH8c19e059f679() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "send a message", expected: "send a message", probe: "H8c19e059f679")
+    }
+    func testHUProbeH22e0a7198c25() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "the build is green", expected: "the build is green", probe: "H22e0a7198c25")
+    }
+    func testHUProbeH8c12232c048c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "turn off the light", expected: "turn off the light", probe: "H8c12232c048c")
+    }
+    func testHUProbeH97794897d658() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "show me the logs", expected: "show me the logs", probe: "H97794897d658")
+    }
+    func testHUProbeH722b80c289ba() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "can you help me", expected: "can you help me", probe: "H722b80c289ba")
+    }
+    func testHUProbeH1b2be0d2e562() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "run the tests", expected: "run the tests", probe: "H1b2be0d2e562")
+    }
+    func testHUProbeHebf374452733() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "I like this song", expected: "I like this song", probe: "Hebf374452733")
+    }
+    func testHUProbeHa67476b9c9e4() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "after the meeting koszonom", expected: "after the meeting köszönöm", probe: "Ha67476b9c9e4")
+    }
+    func testHUProbeHfd55e6a3e8c6() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a meeting utan kuldom a linket", expected: "a meeting után küldöm a linket", probe: "Hfd55e6a3e8c6")
+    }
+    func testHUProbeHc8c1e1968955() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "please sort the list koszonom szepen", expected: "please sort the list köszönöm szépen", probe: "Hc8c1e1968955")
+    }
+    func testHUProbeHc317b6e7953c() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "thanks kesobb talalkozunk", expected: "thanks később találkozunk", probe: "Hc317b6e7953c")
+    }
+    func testHUProbeH5fea10efee56() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "sorry meg dolgozom", expected: "sorry még dolgozom", probe: "H5fea10efee56")
+    }
+    func testHUProbeH35a837a3c1d7() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a build kesz", expected: "a build kész", probe: "H35a837a3c1d7")
+    }
+    func testHUProbeH4fc342a60870() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a link mukodik", expected: "a link működik", probe: "H4fc342a60870")
+    }
+    func testHUProbeHf0ef6b5c31fc() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a server ujra mukodik", expected: "a server újra működik", probe: "Hf0ef6b5c31fc")
+    }
+    func testHUProbeH4d4f79df5ed7() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a backup elkeszult", expected: "a backup elkészült", probe: "H4d4f79df5ed7")
+    }
+    func testHUProbeHbedf3ff93116() throws {
+        try checkHungarianTaps(.hungarian, layout: .own, input: "a ticket meg nyitva van", expected: "a ticket még nyitva van", probe: "Hbedf3ff93116")
+    }
+}
+// END GENERATED HU PROBES

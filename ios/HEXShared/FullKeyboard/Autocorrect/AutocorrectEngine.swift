@@ -409,6 +409,12 @@ final class AutocorrectEngine {
         partner?.layoutLetters = letters
     }
 
+    // Check the active checker, not just the resources: a stub or partial bundle is insufficient.
+    private var hasHungarianLexicon: Bool {
+        guard language == .hungarian, let words = (checker as? SystemTextChecker)?.ownWords else { return false }
+        return words.language == "hu" && words.capitals != nil
+    }
+
     /// Bilingual autocorrect's second language (`KeyboardLanguageList.partner`), or nil. It
     /// shares your words (`learnedWords`, text replacements, Learn how I type) and types on
     /// this engine's keys, except with Learn each language separately: then it keeps its own
@@ -419,7 +425,9 @@ final class AutocorrectEngine {
         available: [String] = UITextChecker.availableLanguages,
         checker: TextChecking? = nil
     ) {
-        guard let other, other != language, hasDictionary, other.spellCheckLanguage(available: available) != nil else {
+        guard let other, other != language,
+              hasDictionary || (other == .english && hasHungarianLexicon),
+              other.spellCheckLanguage(available: available) != nil || (language == .english && other == .hungarian) else {
             partner = nil
             return
         }
@@ -428,6 +436,10 @@ final class AutocorrectEngine {
             checker: checker ?? SystemTextChecker(), learnedWords: learnsPerLanguage ? scopedWords(other) : sharedLearnedWords
         )
         engine.setLanguage(other, available: available)
+        guard engine.hasDictionary || engine.hasHungarianLexicon else {
+            partner = nil
+            return
+        }
         engine.layoutLanguage = layoutLanguage
         engine.layoutLetters = layoutLetters
         engine.lexiconShortcuts = lexiconShortcuts

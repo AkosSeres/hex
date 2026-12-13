@@ -1,0 +1,117 @@
+# L0 standalone
+0 köszönöm szépen szívesen gyönyörű működik találkozunk később örülök segítséget üdvözlöm
+0 hétfőn keddenként pénteken szombatonként délelőtt délután esténként éjszaka jövőre holnapután
+0 telefonálok üzenetet küldöm érkezem visszaírok képernyő böngésző beállítások frissítés hálózat
+0 repülőgép pályaudvar villamoson repülőtér gyümölcs zöldség törölköző hűtőszekrény légyszi bocsánat
+# L1 contrasting preceding word
+1 van még|csináld meg
+1 nem akar|lehet akár
+1 nagyon fáj|ritka faj
+1 emberi agy|kényelmes ágy
+1 súlyos kár|izmos kar
+1 piros vér|hevesen ver
+1 friss sör|hosszú sor
+1 jó bor|puha bőr
+1 érett szőlő|gitáron játszott szóló
+1 érett kor|szabályos kör
+1 éles tőr|könnyen tör
+1 erős szél|kenyeret szel
+1 négyzetrácsos lap|mocsaras láp
+1 forgó kerék|segítséget kérek
+1 ennek örült|teljesen őrült
+1 zöld kert|segítséget kért
+1 sült hús|kellemesen hűs
+1 boldogan él|menj el
+1 nagyon fél|kelj fel
+1 te vagy|titkos vágy
+# L2 same last word
+2 kérek egy sört|írok egy sort
+2 iszom egy sört|törlök egy sort
+2 megiszom a sört|elolvasom a sort
+2 alszom az ágyban|idegsejtek az agyban
+2 nyikorog az ágy|gondolkodik az agy
+2 orsócsont és kar|veszteség és kár
+2 habzik a sör|halad a sor
+2 finom a bor|rugalmas a bőr
+2 erjed a bor|viszket a bőr
+2 rövid a kar|jelentős a kár
+2 elmúlt a kor|bezárult a kör
+2 gömbölyű és kerek|abroncs és kerék
+2 kiszáradt a láp|gyűrött a lap
+2 aludtam az ágyon|műtét az agyon
+2 mocsaras a láp|elszakadt a lap
+2 szabályos a kör|számít a kor
+2 erős a vár|leesett a var
+2 kiszáradt a bőr|elfogyott a bor
+2 terjed a kór|bezárul a kör
+2 fáj a torok|anyanyelve a török
+# L3 same last two words
+3 iszom még egy sört|írok még egy sort
+3 rendelek még egy sört|beszúrok még egy sort
+3 megiszom az utolsó sört|elolvasom az utolsó sort
+3 habzik ez a sör|kígyózik ez a sor
+3 megkóstoltam ezt a sört|átmásoltam ezt a sort
+3 főzöm ezt a sört|formázom ezt a sort
+3 fekszem ebben az ágyban|idegsejtek ebben az agyban
+3 erjed ez a bor|rugalmas ez a bőr
+3 bezárult ez a kör|elmúlt ez a kor
+3 jelentős volt a kár|izmos volt a kar
+3 leszakadt az egyik kar|megtérült az egyik kár
+3 viszket itt a bőr|elfogyott itt a bor
+3 kitöltöm az első sört|kijelölöm az első sort
+3 megmaradt az utolsó vár|leesett az utolsó var
+3 alváshoz kell az ágy|gondolkodáshoz kell az agy
+3 kényelmes ez az ágy|összetett ez az agy
+3 romos ez a vár|száraz ez a var
+3 elszakadt ez a lap|mocsaras ez a láp
+3 megtérült végül a kár|eltört végül a kar
+3 fertőző ez a kór|szabályos ez a kör
+# L4 target marked before the resolving clue
+4 *még mindig várok|*meg kell csinálni
+4 *még egy perc|*meg fogom nézni
+4 *még nem tudom|*meg akarom venni
+4 a *kör sugara|a *kor nem számít
+4 *akár holnap is|*akar jönni
+4 a *sör habzik|a *sor kígyózik
+4 a *sört megittam|a *sort elolvastam
+4 a *bor erjed|a *bőr viszket
+4 a *kár megtérült|a *kar eltört
+4 az *ágy nyikorog|az *agy gondolkodik
+4 *kérek egy kávét|*kerek az asztal
+4 a *kerék forog|a *kerek labda
+4 *hat óra van|*hát persze
+4 *fel kell kelni|*fél nyolc van
+4 *el kell menni|*él és virul
+4 a *kert zöld|a *kért összeg
+4 a *lap elszakadt|a *láp kiszáradt
+4 a *torok fáj|a *török nyelv
+4 *vagy te jössz|*vágy és szerelem
+4 a *kór terjed|a *kör kerülete
+# L5 common suffix of at least 3 words
+5 a pincértől szeretnék kérni ma még egy sört|a táblázatba szeretnék beszúrni ma még egy sort
+5 a kocsmában ittam tegnap még egy sört|a forráskódból töröltem tegnap még egy sort
+5 megiszom ma este az utolsó sört|elolvasom ma este az utolsó sort
+5 megkóstolom én is ezt a sört|átírom én is ezt a sort
+5 rendelj nekem is még egy sört|írj nekem is még egy sort
+5 hűtsd le nekem ezt a sört|másold le nekem ezt a sort
+5 habzik még mindig ez a sör|kígyózik még mindig ez a sor
+5 viszket most is a bőr|erjed most is a bor
+5 elfogyott már az összes bor|kiszáradt már az összes bőr
+5 alváshoz szükséges ez az ágy|gondolkodáshoz szükséges ez az agy
+5 aludtam már ebben az ágyban|idegsejtek vannak már ebben az agyban
+5 megtérült végül a teljes kár|eltört végül a teljes kar
+5 izmos lett azóta a kar|jelentős lett azóta a kár
+5 bezárult most végre ez a kör|véget ért most végre ez a kor
+5 terjed nálunk is ez a kór|bezárul nálunk is ez a kör
+5 gyűrött maradt ez a lap|mocsaras maradt ez a láp
+5 olvashatatlan lett végül a lap|járhatatlan lett végül a láp
+5 nyikorog már megint az ágy|dolgozik már megint az agy
+5 bevehetetlen volt akkoriban a vár|véres volt akkoriban a var
+5 a borász szerint jó minőségű ez a bor|a tímár szerint jó minőségű ez a bőr
+# E preservation and M bilingual; full sentence only
+E please sort the list|I am in the car|at the bar|git push origin main|my name is Peter
+E she wore a hat|most of the time|open the van|this is a test|I am ready
+E sort by name|we need a plan|meet me at the bar|send a message|the build is green
+E turn off the light|show me the logs|can you help me|run the tests|I like this song
+M after the meeting köszönöm|a meeting után küldöm a linket|please sort the list köszönöm szépen|thanks később találkozunk|sorry még dolgozom
+M a build kész|a link működik|a server újra működik|a backup elkészült|a ticket még nyitva van
