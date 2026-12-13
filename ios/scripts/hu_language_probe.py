@@ -11,7 +11,7 @@ from pathlib import Path
 from hu_holdout import fold
 
 
-def load_ranker(out):
+def load_ranker(out, *, include_pairs=False):
     data = (out / "hu.hextm").read_bytes()
     magic, version, n, k, _, letters, lang = struct.unpack_from("<4s5I4s", data)
     assert magic == b"HXTM" and version == 3 and lang == b"hu\0\0"
@@ -40,6 +40,14 @@ def load_ranker(out):
             }
         return min(base, contexts[prev].get(i, base))
 
+    def has_pair(prev, word):
+        if prev not in ids or word not in ids:
+            return False
+        score(word, prev)  # populate the lazy row cache
+        return ids[word] in contexts[prev]
+
+    if include_pairs:
+        return families, score, has_pair
     return families, score
 
 

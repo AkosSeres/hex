@@ -9,3 +9,19 @@ L0 isolated. L1/2/3 distinguish targets from the first/second/third preceding wo
 On macOS, run HEXMobileTests/AutocorrectEngineTests using the bundled models. Save raw unfiltered XCTest console including HUPROBE lines. Run `python3 bench.py ios console.log --out first-ios.tsv`; review and freeze that independently, then add `--baseline first-ios.tsv` on later runs. Keep Xcode and scorer exit codes as separate gates. XCTest probes collect observations, not accuracy assertions: only the scorer compares the full output including final space. HU-first QWERTZ + English, no Apple HU dictionary advertised. Existing separate layout/order tests remain. Frozen first-ios.tsv: run 49135041785, b77558f, 145 required and 125 known misses. The active baseline ios-v2.tsv is run 49139144304 (e861257), with both unexpected successes promoted: 147 required, 123 known misses. Nine exploratory output assertions are non-strict expected failures; setup failures and the mandatory meeting and English tests still block CI.
 
 A first observed match becomes required; misses are known failures, not blocking. A newly fixed miss is unexpected success until reviewed and promoted to required in the frozen baseline. Required misses, missing iOS logs or removed IDs block. Never overwrite the frozen baseline with each run. Pair-level improvements matter more than swapping winners. Rank and iOS results cannot be interchanged.
+
+### V3 context experiment
+
+From `ios`, run `python3 scripts/hu_revision_probe.py MODEL_DIR hun_sentences_detailed.tsv.bz2`
+with `hu.words` and `hu.hextm` from the same model build. This is a development
+screen, not a blind test: the reserved rows were used to compare thresholds.
+On 22,263 reserved sentences, among proposed additional edits the left-only
+rule matched 85 tokens and missed 7. The relaxed right-context rule matched
+354 and missed 20. The selected rule matched 308 and missed 9. Counts use
+accent-stripped targets with gold neighbours, not whole typed phrases.
+
+Only a unique single-accent alternative in the core vocabulary is eligible.
+Require an observed right pair, at least 1.5 nats of right-side gain, and a
+combined gain of 1.25 nats initially or 2.4 mid-phrase. A literal left pair
+vetoes revision. In the engine the following word must also lean Hungarian;
+keep the original tap decoder threshold and the frozen V2 gate unchanged.
