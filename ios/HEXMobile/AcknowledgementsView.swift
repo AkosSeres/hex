@@ -8,6 +8,14 @@ struct AcknowledgementsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let credits = Bundle.main.url(forResource: "HungarianCredits", withExtension: "txt"),
+                       let notice = try? String(contentsOf: credits, encoding: .utf8),
+                       let source = Bundle.main.url(forResource: "HungarianSource", withExtension: "txt") {
+                        DisclosureGroup("Hungarian keyboard data") {
+                            Text(verbatim: notice).font(.subheadline).textSelection(.enabled)
+                            ShareLink(item: source) { Text("Export Hungarian dictionary source") }
+                        }
+                    }
                     ForEach(Self.shown, id: \.title) { entry in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(entry.title)

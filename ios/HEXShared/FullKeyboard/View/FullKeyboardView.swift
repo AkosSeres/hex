@@ -576,7 +576,11 @@ final class FullKeyboardView: UIView {
         engine.layoutLanguage = list.layout == list.current ? nil : list.layout
         engine.letterLayout = letters
         engine.language = list.current
-        engine.partnerLanguage = list.partner(available: Self.spellCheckLanguages)
+        let needsHungarian = list.languages.contains(.hungarian) && list.languages.contains(.english)
+            && KeyboardLanguage.hungarian.spellCheckLanguage(available: Self.spellCheckLanguages) == nil
+        let bundledHungarian = needsHungarian && TypingDecoderModel.bundled("hu")?.language == "hu"
+            && HexWordList.bundled("hu") != nil && HexWordList.bundled("hu", "capitals") != nil
+        engine.partnerLanguage = list.partner(available: Self.spellCheckLanguages, bundledHungarian: bundledHungarian)
         syncSpatialAutocorrect()
         refreshSpaceLabel()
         syncSwipeTyping()

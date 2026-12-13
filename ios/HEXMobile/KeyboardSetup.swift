@@ -7,11 +7,8 @@ import UIKit
 @MainActor
 @Observable
 final class KeyboardSetupMonitor {
-    #if HEX_RESEARCH
-    static let keyboardBundleID = "anomaly.hex.mobile.research.keyboard"
-    #else
-    static let keyboardBundleID = "anomaly.hex.mobile.keyboard"
-    #endif
+    // iloader preserves the extension suffix after rewriting the parent ID.
+    static let keyboardBundleID = (Bundle.main.bundleIdentifier ?? "anomaly.hex.mobile") + ".keyboard"
 
     private let bridge: KeyboardBridge
     private let observers = NotificationObservers()
@@ -187,6 +184,7 @@ struct SetupSheet: View {
     @Bindable var dictation: DictationController
     let monitor: KeyboardSetupMonitor
     let keyboardSpeech: KeyboardSpeechPreparation
+    @State private var showDiagnostics = false
     @State private var checkText = ""
 
     /// Hex's model and the Hex key's own (KeyboardSpeechPreparation).
@@ -347,6 +345,28 @@ struct SetupSheet: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: HexTheme.cardRadius, style: .continuous)
                         .strokeBorder(checkFocused ? HexTheme.borderStrong : .clear)
+                }
+            }
+
+            Button("Connection diagnostics") {
+                checkFocused = false
+                showDiagnostics = true
+            }
+            .sheet(isPresented: $showDiagnostics) {
+                NavigationStack {
+                    Form {
+                        KeyboardConnectionCheck()
+                        Section("Speech") {
+                            LabeledContent("App engine", value: dictation.engine.displayName)
+                            LabeledContent("Status", value: modelStatus)
+                            if let code = keyboardSpeech.modelFailureCode { Text("Keyboard: \(code)") }
+                            if let code = dictation.modelFailureCode { Text("App: \(code)") }
+                            if case .failed(let message) = keyboardSpeech.state { Text("Keyboard: \(message)") }
+                            if case .failed(let message) = dictation.phase { Text("App: \(message)") }
+                        }
+                    }
+                    .navigationTitle("HEX HU diagnostics")
+                    .toolbar { Button("Done") { showDiagnostics = false } }
                 }
             }
 

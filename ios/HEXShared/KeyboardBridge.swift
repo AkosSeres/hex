@@ -503,7 +503,7 @@ nonisolated enum KeyboardFullAccess: Equatable, Sendable {
 
 @MainActor
 struct KeyboardBridge {
-    nonisolated static let appGroup = "group.anomaly.hex.mobile"
+    nonisolated static let appGroup = HexInstallation.group(for: Bundle.main.bundleIdentifier)
     /// Single cached App Group UserDefaults handle across the app and keyboard extension,
     /// avoiding repeated CFPreferences suite setup on hot paths and timer ticks.
     nonisolated(unsafe) static let sharedDefaults: UserDefaults? = UserDefaults(suiteName: appGroup)
@@ -693,6 +693,7 @@ struct KeyboardBridge {
     func recordFullAccess(_ report: KeyboardFullAccessReport) {
         guard let data = try? encoder.encode(report) else { return }
         if report.isOn {
+            HexConnectionProbe.answer(in: defaults)
             defaults?.set(data, forKey: Key.fullAccessOn)
             defaults?.set(report.at, forKey: Key.fullAccessSeenAt)
         } else {

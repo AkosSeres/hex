@@ -1,0 +1,63 @@
+name: HU simulator benchmark
+on:
+  push:
+    branches: [work/hu-statistical]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select available iPhone simulator
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodebuild -version
+          xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          phones = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              match = re.search(r"\.iOS-([0-9]+(?:-[0-9]+)*)(?:-|$)", runtime)
+              if not match:
+                  continue
+              version = tuple(map(int, match.group(1).split("-")))
+              for device in devices:
+                  if device["name"].startswith("iPhone"):
+                      phones.append((version, device["name"], device["udid"]))
+          if not phones: sys.exit("No iPhone simulator installed")
+          print("HU_SIMULATOR_UDID="+max(phones)[2])' >> "$GITHUB_ENV"
+      - name: Test keyboard and score outputs
+        run: bash ios/benchmark/hu/run-simulator.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: hu-results
+          path: |
+            ${{ runner.temp }}/hu-tests.*/current.tsv
+            ${{ runner.temp }}/hu-tests.*/model.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check out pre-Hungarian control
+        if: always() && !cancelled() && env.HU_SIMULATOR_UDID != ''
+        id: control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d373262a104132300d77dd1928a8933511cd619d
+          path: control
+          persist-credentials: false
+      - name: Reproduce English personalization on original code
+        if: always() && !cancelled() && steps.control.outcome == 'success'
+        working-directory: control/ios
+        run: |
+          sh ci_scripts/ci_post_clone.sh
+          xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
+            -destination "platform=iOS Simulator,id=$HU_SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/hu-control" \
+            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+            -parallel-testing-enabled NO \
+            -only-testing:HEXMobileTests/AutocorrectEngineTests/testYourOwnApostropheFixesLeanItsTowardIts

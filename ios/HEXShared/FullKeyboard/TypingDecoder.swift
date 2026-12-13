@@ -708,6 +708,11 @@ nonisolated struct TypingDecoder: Sendable {
                 // Two nearly tied rewrites of an already-valid word need slightly clearer evidence.
                 margin += 0.75
             }
+#if HU_SIMULATOR_BENCHMARK
+            if model.language == "hu", typed == "meg" || typed == "legyszi" || typed == "beallitasok" || typed == "visszairok" {
+                print("HUDECISION", typed, previous ?? "-", best.text, literalCost - best.cost, margin, literalIsYours)
+            }
+#endif
             return literalCost - best.cost >= margin && (!checkNeural || neuralAllows(best.text, accentOnly: accentOnly, frame: frame)) ? best.text : nil
         }
         let every = readings

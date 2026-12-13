@@ -16,6 +16,8 @@ final class DictationController {
     private static let maxCaptureDuration: TimeInterval = 60.0
     private static let resultDeliveryTTL: TimeInterval = 30.0
 
+    var modelFailureCode: String?
+
     enum Phase: Equatable {
         case modelRequired
         case preparingModel

@@ -409,6 +409,12 @@ final class AutocorrectEngine {
         partner?.layoutLetters = letters
     }
 
+    // Check the active checker, not just the resources: a stub or partial bundle is insufficient.
+    private var hasHungarianLexicon: Bool {
+        guard language == .hungarian, let words = (checker as? SystemTextChecker)?.ownWords else { return false }
+        return words.language == "hu" && words.capitals != nil
+    }
+
     /// Bilingual autocorrect's second language (`KeyboardLanguageList.partner`), or nil. It
     /// shares your words (`learnedWords`, text replacements, Learn how I type) and types on
     /// this engine's keys, except with Learn each language separately: then it keeps its own
@@ -419,7 +425,9 @@ final class AutocorrectEngine {
         available: [String] = UITextChecker.availableLanguages,
         checker: TextChecking? = nil
     ) {
-        guard let other, other != language, hasDictionary, other.spellCheckLanguage(available: available) != nil else {
+        guard let other, other != language,
+              hasDictionary || (other == .english && hasHungarianLexicon),
+              other.spellCheckLanguage(available: available) != nil || (language == .english && other == .hungarian) else {
             partner = nil
             return
         }
@@ -428,6 +436,10 @@ final class AutocorrectEngine {
             checker: checker ?? SystemTextChecker(), learnedWords: learnsPerLanguage ? scopedWords(other) : sharedLearnedWords
         )
         engine.setLanguage(other, available: available)
+        guard engine.hasDictionary || engine.hasHungarianLexicon else {
+            partner = nil
+            return
+        }
         engine.layoutLanguage = layoutLanguage
         engine.layoutLetters = layoutLetters
         engine.lexiconShortcuts = lexiconShortcuts
@@ -1064,8 +1076,26 @@ final class AutocorrectEngine {
     /// Both languages can fix the typo: the partner's fix when the words before are in its
     /// language, or, without a lean, when its fix is clearly the cheaper slip on these keys.
     private func prefersPartner(_ lean: Int, token: String, own: String, theirs: String) -> Bool {
-        if lean != 0 { return lean > 0 }
         let lower = token.lowercased()
+        // Both engines have already rejected the literal and offered a fix. For HU–EN,
+        // prefer a common same-key Hungarian reading over an English letter edit.
+        // Keep contractions, user choices and valid literals on their existing paths.
+        if let other = workingPartner,
+           (language == .hungarian && other.language == .english) ||
+           (language == .english && other.language == .hungarian),
+           token == lower, token.count >= 4, token.utf8.allSatisfy({ (97...122).contains($0) }),
+           learning.typos[lower] == nil, other.learning.typos[lower] == nil,
+           Self.unambiguousFixes[lower] == nil {
+            let hu = language == .hungarian ? self : other
+            let accented = language == .hungarian ? own : theirs
+            let english = language == .english ? own : theirs
+            if accented != lower, accented == accented.lowercased(), hu.isCommon(accented),
+               accented.folding(options: .diacriticInsensitive, locale: nil) == lower,
+               english.utf8.allSatisfy({ (97...122).contains($0) }) {
+                return language == .english
+            }
+        }
+        if lean != 0 { return lean > 0 }
         func cost(_ fix: String) -> Double {
             let normalized = fix.replacingOccurrences(of: "'", with: "").lowercased()
             return Self.singleEditKeyboardCost(from: lower, to: normalized, language: layoutLanguage, letters: layoutLetters) ?? 1.0

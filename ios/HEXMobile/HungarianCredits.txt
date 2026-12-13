@@ -1,0 +1,43 @@
+Hungarian keyboard data
+
+Hex normalized and counted words, capitalization and adjacent pairs, weighted and capped frequencies, validated forms, added dictionary entries and packed the results. No endorsement is implied.
+
+ParlaMint 5.0, Erjavec et al., Hungarian parliamentary speech (CLARIN.SI), https://hdl.handle.net/11356/2004 — CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+Tatoeba Hungarian detailed export, 12 December 2026, https://downloads.tatoeba.org/exports/per_language/hun/hun_sentences_detailed.tsv.bz2 — CC BY 2.0 France, https://creativecommons.org/licenses/by/2.0/fr/ . Credited contributors as identified by the export (uncredited records and evaluation split excluded):
+
+1rudi, 6235lock, ABChessel, AR, Abeotat1948, Adam78, Adelpa, Agas15, Agnesse, Aleksandro40, Amastan, Anader, Anibell, Anjo, AqQoyriq, AqQoyriq_1, Arraroak, BMR, Balamax, Balinto, Bandivagyok, Banya, Barbi101, Barbulo, Batko, BenDee91, Blaha, Boglarka, BronzIsten, Buacity10, CHAhfLnsjv, CSDavid, CSMG, Cabo, Camilla, Christina9, Crodix, CrowdsourceKurdish, DJ_Saidez, DeSha, Denner, Dorenda, Dorotea, DottaTT, Dunpy, Dzsonny, EK, Elaine95, Eldad, Emerilda, Engs, Enncke, Enze, Erdbeere, Ergulis, Erzsi, Esperantostern, Farkas, Feidildi, Fengyi, FerenczPatricia, Feri5, FiorixF1, Fleischhacker, Franyek, GaborN, Galagonyabogyo, Gazella, Goe, Goldoon, GreenRot, Gyuri, Gzsuzsa55, HAGNi, H_Liliom, Hyeseong, IdaF, Ildikoka, Imoran, Joker, Jozefiro, JudithKiwi18, KDora, Karok, Katjo_Mencanto, KemNan, Keves, Kingaay, Kriszti, LSanya, LanguageExpert, Larson, Lebensfreude, Letti, Levi_Luowei, LiliHanna, Lillita, Lily_at_School, Loraenn, Lucia_, Malape, Mappa, MarcellCsepregi, Martika, Mateusz, Menti, MessDjaaf, Mia74, Micavica, Mofli, Monci, Muelisto, Mumusov, Mutusen, Naemergen, Nandixer, Nemesjud, Nikolett, NixiCica89, Noi, Nordik, Norin, Nudl, OSAAn_51, Ogawa, Orange, PMkriszta, PajerBoro, Pajer_Boro, Pandaa, Pasi, Patkancs, Peter15, Petrence, Petya1982, PiciBaba, Pletlibali, Polgar1, Rakka, RedWyrm, RekaSzonja, Ricardo14, Ricsi094, Rin, Ririn, Roberto, Roddern, Rovo, SadeceTurkce, Scorpus, Sellyke, Sembrava, Semperger, SnipsyStripes, Solana, Spodnie, Stohlberg, Svalbard, Syfogidas, SzaboZ, Szatemp, Szil76, TaTu, TaborV, Tagawawt, Takato, Tamazight, Tammmasss, Tarsolyos, TerhesTapir, ThunderHun123, Tibor500, Tilelli, Timii, Tincso, Tlustulimu, Trillian, UdVi86, User140029, User172799, User93664, Vichy27, Vlk, Vortarulo, Wizek, Wydy99, Zsolesz, Zsuzsa01, abanjo55, abiniz, adam8752, adamtrousers, ady, ageewien, agotaanna, akosd1986, aktakukac, al_ex_an_der, alaptibor, alekso, allegra81, altamagna, anattado, ancsa, angyalp, arkantal, aronkvh, arte64, attee, ayymao, bagonyi, balkanbalkan, ballapeter, bandeirante, barb, barbibaba, barczib, basman346, battap, bazsieszti, belulo, besi966, blackrush, blakii, blaziovaha, blaznivy, boracasli2, borosdavid, boyocska, brauchinet, brumi2, btunde, carlosalberto, cerige, ceviri_atolyesi, cgpal, csabus, csancs, csehbarbi, csepeadam, csolma, csom, csurka, dajkalaszlo, dano0802, davearms, davidka, debian2007, deerest, deniko, dereye, dettitheholmes221B, dezill, dnelli, dommers, dregcsi, duran, dzoja, ealynn, eliza, elizabet, enebi, eperparfe, erdosiadri, espatonay, esperanto, esterella, eternica, everylanguage, ewunia, fay, fehol, felvideki, foolzizz, fs, funbence, gabci255, gaugecz, gay_boy, gege251, gellert, gembrid, gizberki, glossboss, gmed, gombost, gordonka, gosh72, grizzlygeza, guni, h_marti, hectorvk, hedoka, holdraszallas, horsan, htjudit, hungarian, ichbinbalazs, iglauko, indraozora, irisretina, ironcameleon, ivett555, ivrilider, janTuki, jegaevi, jffru, jingwumen, jockerke, jojochan, jujjte, juliusbear, jungnet, katesz, kathy213, katica, katica_kis, katonatiti, keira_n, kiek, kingi, kintrix, kisdobos, kiseva3, kiseva33, kiterdekel, kitkat129, kitnasannazsuzs, klandy, klebermann, kmk, kobra529, kohanyirobert, kolin2009, konnektor03, kortizol, krisz89, krisztianp, kritya92, kvptr, laszchamachla, leccine, leonor789, lgrande, lhotx, lillacsek, lolguy226, lorine20, ltnagy, luteran42, maaster, macsek33, madoromi, mailtotib, major, marcika, martjahu, masmenos, mastrojano, matedon, matiszszumlu, matubatu, mazaruka, mazula, megamanenm, metaharis, miasara, miksoanna, milo0112, mindfroggery, mirko, molnarorso, moloch, molton, mondvojagxanto, monomik, mqd, mraz, mrtaistoi, mutantgoat, n0sniper, nCsabi, nagygabi16, nales, naszadri, ncsaba, nikii93, nikobi88, ninefi, nkzsuzsa, nmilka, noen, noirse, noracska, norveeg, nszandra, numen, nyelvtanulashoz, okt01, oldfashioned, opalandwoof, oregcsaba, orika89, otina, pantalaimon, peacefrog, peldaul, perfection, pernilla8, pesme, pffferi, picsti, pilotzolee, pirgelman, pirytm, pityokas, pne, popototo, ppeter, psykomies, putyika, rainbow, rdgscratch, reNIKE, revoluson, rkoczur, rsankarpillai, rul, sarikat, scipyo, scorp09, senga, septemberrr, shekitten, silviez, simbal, siranis, slaci18, soliloquist, solis, solka, springfield, starace, stellaszab, steplenson, subbeena, submester, sysko, szabo_tatoeba, szaby78, szilard, szilatomi, sziszike, szivike, szvx, tamas_szaszi, tanulni, tas4w, tatoebater, tazi, thegayone, threnko, tikopa, timigirl28, tinky, tivi, tollitamas, tomi0070, tommg, tommiki, torokvalcsi, trolly92, tsukasa, tukacsr, urbi, vad, valibota, vamarci, veronik, vgray, viXYl3, viki005, vingeri, vom_Mond, vvie, vynyonyetta, waltheof_Northumbria, wandorgen, wiw, ytugen, zmeli, zolcsi, zolika75, zsupszici
+
+Magyar Ispell 1.9 — the modified recognition list (HungarianSource.txt, packed as hu.validb) is provided under the Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/ . Original data and notices: https://github.com/LibreOffice/dictionaries/tree/79195b017e6d70151337856c59e7d13d311d6630/hu_HU . We selected headwords, removed flags and metadata, merged validated corpus forms and excluded ranked words. The complete editable list is included free in the app: Settings → Acknowledgements → Export Hungarian dictionary source. Other data credits above remain applicable.
+
+Magyar Ispell helyesírási szótár – 1.9 szótárállományok morfológiai adatokkal
+
+A szótárállományok a LibreOffice projekt részeként a következő nyílt forráskódú
+licencek bármelyike alapján szabadon felhasználhatóak, de mindenféle garancia nélkül:
+
+MPLv2 vagy LesserGPLv3+
+
+(c) Németh László és Godó Ferenc, 2025
+
+Honlap: http://magyarispell.sf.net
+
+------------------------------------------------------------------------------
+
+Hungarian Hunspell dictionaries version 1.9 with morphological data
+
+These files are part of the LibreOffice project.
+
+License: MPLv2 and LesserGPLv3+
+
+The contents of this software may be used under the terms of
+the GNU Lesser General Public License Version 3 or later (the "LGPL",
+see COPYING.LGPL) or the Mozilla Public License Version 2.0 or later
+(the "MPL", see COPYING.MPL in the root folder of the source tree).
+
+Software distributed under these licenses is distributed on an "AS IS" basis,
+WITHOUT WARRANTY OF ANY KIND, either express or implied. See the licences
+for the specific language governing rights and limitations under the licenses.
+
+2025 (c) László Németh & Ferenc Godó
+
+Home: http://magyarispell.sf.net

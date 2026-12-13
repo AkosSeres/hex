@@ -16,6 +16,8 @@ import Observation
 @MainActor
 @Observable
 final class KeyboardSpeechPreparation {
+    private(set) var modelFailureCode: String?
+
     enum State: Equatable {
         case checking
         /// The keyboard uses what Hex prepares: Hex's own model decides.
@@ -53,6 +55,7 @@ final class KeyboardSpeechPreparation {
         generation &+= 1
         let currentGeneration = generation
         task?.cancel()
+        modelFailureCode = nil
         state = .checking
         task = Task { await run(appEngine: appEngine, generation: currentGeneration) }
         let started = task
@@ -153,6 +156,8 @@ final class KeyboardSpeechPreparation {
             // Hex, as it would after its own first try, so the Hex key works from the start.
             handOffToHex(settings, generation: generation)
         } catch {
+            guard generation == self.generation, !Task.isCancelled else { return false }
+            modelFailureCode = "\((error as NSError).domain) \((error as NSError).code)"
             publish(.failed(UserFacingError.message(for: error, context: .model)), generation: generation)
         }
         return false

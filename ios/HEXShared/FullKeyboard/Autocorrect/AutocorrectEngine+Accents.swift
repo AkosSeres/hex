@@ -15,7 +15,29 @@ extension AutocorrectEngine {
         let lower = word.lowercased()
         guard let partner = workingPartner, word.count >= 2, next.count >= 2, !word.contains("'"),
               !suppressedInSession.contains(lower), !learning.rejected.contains(lower) else { return nil }
+#if HU_SIMULATOR_BENCHMARK
+        if lower == "meg", let hu = (language == .hungarian ? self : partner).decoder?.model, hu.language == "hu" {
+            print("HUREVISION", next, hu.cost(of: next.lowercased(), after: "meg") ?? -1,
+                  hu.cost(of: next.lowercased(), after: "még") ?? -1, knowsAsTyped(word), partner.knowsAsTyped(word))
+        }
+#endif
         let lean = languageLean(partner, before: next, commonFrom: 2)
+        // Only revise toward Hungarian when the following word points to it.
+        // The older cross-language rule below cannot resolve two valid HU words.
+        if (language == .hungarian && lean < 0) || (partner.language == .hungarian && lean > 0) {
+            let hu = language == .hungarian ? self : partner
+            let previous = Self.previousWord(before, token: word)
+            if word == lower, let fixed = hu.decoder?.hungarianRevision(lower, previous: previous, next: next.lowercased()),
+               [self, partner].allSatisfy({ engine in
+                   !engine.suppressedInSession.contains(lower) && !engine.learning.rejected.contains(lower)
+                       && !engine.learnedWords.contains(lower) && !engine.isOwnSpelling(word)
+                       && !engine.learning.dictationWords.contains(where: { $0.lowercased() == lower })
+                       && !engine.lexiconTerms.contains(where: { $0.lowercased() == lower })
+                       && !engine.vocabulary.contains(where: { $0.lowercased() == lower })
+               }), hu.mayOffer(fixed, after: previous), hu.mayOffer(next, after: fixed) {
+                return (fixed, .hungarian)
+            }
+        }
         let rest = before.hasSuffix(word) ? String(before.dropLast(word.count)) : before
         guard lean != 0, languageLean(partner, before: rest) * lean >= 0 else { return nil }
         let (into, other) = lean > 0 ? (partner, self) : (self, partner)
