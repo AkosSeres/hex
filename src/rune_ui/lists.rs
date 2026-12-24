@@ -46,14 +46,12 @@ impl Tone {
 /// copy after it starts where every icon row's title does. A mark is at
 /// most `icon_lead` wide; leave the row no gap after it.
 pub(super) fn lead_mark(mark: El) -> El {
-    // Like a row icon, the mark's centre sits one point below the centre
-    // of the 20 pt title line.
-    const LEAD_MARK_H: f32 = STEP_BADGE + 2.0;
+    // Match the 20 pt first line, including on a two-line step.
     row()
         .key("mark")
         .w(METRICS.icon_lead)
         .min_w(METRICS.icon_lead)
-        .h(LEAD_MARK_H)
+        .h(STEP_BADGE)
         .self_start()
         .center_y()
         .child(mark)
@@ -78,6 +76,30 @@ pub(super) fn tone_tag(p: Paint, key: &str, label: &str, tone: Tone) -> El {
                 .key("label")
                 .font(p.k.ty.small_medium.lh(12.0))
                 .color(ink),
+        )
+}
+
+/// The Lab tag on a row a lab adds. Under Labs › New settings window it is
+/// the Figma Badge: 16 pt tall, 4 pt in, layer-04 fill, base text, no border.
+pub(super) fn lab_tag(p: Paint) -> El {
+    if !p.rows_v2 {
+        return tone_tag(p, "lab", tr("Lab"), Tone::Accent);
+    }
+    let label = tr("Lab");
+    row()
+        .key("lab")
+        .role("status")
+        .label(label)
+        .h(16.0)
+        .px(4.0)
+        .center()
+        .radius(p.k.radius.sm)
+        .fill(p.k.c.layer_04)
+        .child(
+            text(label)
+                .key("label")
+                .font(p.k.ty.small_medium.lh(16.0))
+                .color(p.k.c.text_base),
         )
 }
 
@@ -177,7 +199,7 @@ pub(super) fn list_row(
 ) -> El {
     let c = &p.k.c;
     let lines = col()
-        .gap(2.0)
+        .gap(tune!(p, list_gap, 2.0))
         .child(
             row()
                 .key("top")
@@ -186,7 +208,7 @@ pub(super) fn list_row(
                 .child(
                     text(title)
                         .key("title")
-                        .font(p.k.ty.ui_medium)
+                        .font(tune!(p, list_font, row_type, p.item_title(selected)))
                         .color(p.text())
                         .grow(1.0)
                         .shrink()
@@ -213,19 +235,27 @@ pub(super) fn list_row(
     };
     // Named by its title and described by its meta line; the texts that
     // show them stay out of the tree.
-    let mut item = item
+    let mut item = pickable!(ListRow, item)
         .key(key)
         .role("listitem")
         .label(title)
         .description(meta)
-        .px(LIST_ROW_PX)
-        .py(8.0)
-        .radius(p.k.radius.md)
+        .min_h(tune!(p, list_h, METRICS.item_h))
+        .px(tune!(p, list_px, LIST_ROW_PX))
+        .py(list_padding(p))
+        .radius(tune!(p, list_radius, corner, p.k.radius.md))
         .hover(c.hover);
     if selected {
-        item = item.fill(c.layer_02);
+        item = item.fill(p.selection());
     }
     source_item(select_at_once(item, selected, select), selected)
+}
+
+/// Keep both lines centered as the row gets denser or taller.
+pub(super) fn list_padding(_p: Paint) -> f32 {
+    let height = tune!(_p, list_h, METRICS.item_h);
+    let gap = tune!(_p, list_gap, 2.0);
+    (8.0 + (height - METRICS.item_h - (gap - 2.0)) / 2.0).max(0.0)
 }
 
 /// A quiet message in a list or detail (empty, no matches, failed load).
@@ -317,27 +347,52 @@ pub(super) fn dismissible_error_panel(
         )
 }
 
-/// The list column and the detail beside it, split by a hairline.
+/// The list column and the detail beside it, split by a hairline. Under
+/// refined navigation a full-width top rule caps both columns so the
+/// vertical divider meets it in a T-junction.
 pub(super) fn split(p: Paint, key: &str, width: f32, list: El, detail: El) -> El {
+    let column = col()
+        .key("list-column")
+        .w(width)
+        .h_full()
+        .px(super::controls::page_or_hang(p))
+        .child(list);
+    let rule = el()
+        .key("rule")
+        .w(p.hair)
+        .h_full()
+        .fill(p.k.c.border_weak)
+        .a11y_hidden();
+    if p.refined {
+        return col()
+            .key(key)
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .child(
+                el().key("split-top-rule")
+                    .w_full()
+                    .h(p.hair)
+                    .fill(p.k.c.border_weak)
+                    .a11y_hidden(),
+            )
+            .child(
+                row()
+                    .key("split")
+                    .grow(1.0)
+                    .shrink()
+                    .min_h(0.0)
+                    .child(column)
+                    .child(rule)
+                    .child(detail),
+            );
+    }
     row()
         .key(key)
         .grow(1.0)
         .shrink()
-        .child(
-            col()
-                .key("list-column")
-                .w(width)
-                .h_full()
-                .px(METRICS.edge())
-                .child(list),
-        )
-        .child(
-            el().key("rule")
-                .w(p.hair)
-                .h_full()
-                .fill(p.k.c.border_weak)
-                .a11y_hidden(),
-        )
+        .child(column)
+        .child(rule)
         .child(detail)
 }
 
@@ -698,11 +753,14 @@ pub(super) fn row_button(
         ButtonKind::Secondary => rune_kit::ButtonVariant::Neutral,
         ButtonKind::Danger => rune_kit::ButtonVariant::Danger,
     };
-    rune_kit::Button::new(label)
+    let button = rune_kit::Button::new(label)
         .variant(variant)
         .on_press(press)
         .build_small_push(p.k)
-        .key(key)
+        .key(key);
+    #[cfg(hex_live_knobs)]
+    let button = p.action(button, true);
+    button
 }
 
 /// A step's number in a small filled circle: the lead of a numbered row
@@ -747,7 +805,9 @@ pub(super) fn setup_header(p: Paint, glyph: &'static rune::Icon, title: &str, hi
                 .role("heading")
                 .level(1)
                 .font(p.display())
-                .color(p.text()),
+                .color(p.text())
+                .align(rune::Align::Center)
+                .wrap(),
         )
         .child(
             text(hint)
@@ -757,7 +817,8 @@ pub(super) fn setup_header(p: Paint, glyph: &'static rune::Icon, title: &str, hi
                 .color(p.muted())
                 .align(rune::Align::Center)
                 .wrap()
-                .w(METRICS.setup_w),
+                .w_full()
+                .max_w(METRICS.setup_w),
         )
 }
 

@@ -9,14 +9,20 @@
 mod backup_microphone;
 mod clipboard_phrase;
 mod group;
+mod header;
 #[cfg(target_os = "macos")]
 mod hud_height;
 mod keys;
+mod live_text;
+mod new_settings;
+#[cfg(hex_capture)]
+pub(super) mod recording;
 #[cfg(all(target_os = "macos", hex_capture))]
 pub(super) mod screenshots;
 mod signature;
 mod stop_phrase;
 mod store;
+mod translate;
 mod voice_prompt;
 mod yolo_mode;
 
@@ -24,7 +30,8 @@ use std::borrow::Cow;
 
 use rune::{El, Icon, TextEdit, Tx, row, text};
 
-pub(super) use self::store::{page, search_field, tabs};
+pub(in crate::rune_ui) use self::header::{header_actions, view_switch};
+pub(super) use self::store::page;
 use super::controls::{self, Paint};
 use super::icons::{
     BOOK, CAMERA, CIRCLE_X, CLOCK, FOLDER, GLOBE, KEYBOARD, LANGUAGES, MIC, MOUSE, PANEL, SPARKLES,
@@ -32,7 +39,7 @@ use super::icons::{
 };
 use super::sidebar::VOICE_FILTER_ICON;
 use super::{Pane, Ui};
-use crate::desktop::i18n::{tr, tr_fill, tr_named};
+use crate::desktop::i18n::{tr, tr_fill};
 use crate::labs::{Feature, Group};
 use keys::row_key;
 
@@ -42,19 +49,27 @@ pub(super) static LABS_ICON: Icon = Icon {
     body: r#"<path d="M6.25 2.5h3.5M6.75 2.5v4L3.2 12.3a.8.8 0 0 0 .7 1.2h8.2a.8.8 0 0 0 .7-1.2L9.25 6.5v-4M4.8 10h6.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-/// The main sidebar's panes, in order: General, Output, the Modes editor
-/// while its lab is on, History, Meetings, Annotate, and Voice Filter while
-/// its lab or driver is on.
+#[cfg(test)]
+use live_text::live_text_note_for;
+use live_text::{live_text_note, remote_stream_note};
+
+/// Capture holds screenshots, recording, and Annotate in one pane.
 pub(super) fn main_panes(ui: &Ui) -> Vec<Pane> {
-    let mut panes = vec![Pane::General, Pane::Output];
+    let mut panes = vec![Pane::General];
+    if super::shortcuts::available(ui) {
+        panes.push(Pane::Shortcuts);
+    }
+    panes.push(Pane::Output);
     if Pane::Modes.shown(ui) {
         panes.push(Pane::Modes);
     }
     panes.push(Pane::History);
-    #[cfg(hex_capture)]
-    let optional = [Pane::Meetings, Pane::Annotate, Pane::VoiceFilter];
-    #[cfg(not(hex_capture))]
-    let optional = [Pane::Meetings, Pane::VoiceFilter];
+    let optional = [
+        Pane::Meetings,
+        #[cfg(hex_capture)]
+        Pane::Capture,
+        Pane::VoiceFilter,
+    ];
     panes.extend(optional.into_iter().filter(|pane| pane.shown(ui)));
     panes
 }
@@ -122,8 +137,11 @@ pub(super) enum Tab {
 /// What the Labs store shows: its search, tab, and chip.
 #[derive(Default)]
 pub(super) struct Store {
+    #[cfg(hex_capture)]
+    recording: recording::State,
     pub(super) search: TextEdit,
     pub(super) tab: Tab,
+    pub(super) enabled_only: bool,
     /// The chip selected: only this group's labs show.
     pub(super) group: Option<Group>,
     /// Labs › Rewrite by voice's phrase while it's on: a draft, so invalid words
@@ -150,6 +168,10 @@ pub(super) struct Store {
     /// before release saves it.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) hud_gap: Option<u16>,
+    #[cfg(all(target_os = "macos", hex_capture))]
+    pub(super) jpeg_quality_drag: Option<u32>,
+    #[cfg(all(target_os = "macos", hex_capture))]
+    pub(super) window_padding_drag: Option<u32>,
     /// The lab a `hex://labs/<feature>` link named and when, so its card
     /// shows a focus border for [`FLASH`].
     pub(super) flash: Option<(&'static str, std::time::Instant)>,
@@ -434,6 +456,7 @@ pub(super) fn reveal(ui: &mut Ui, link: &LabsLink, tx: &mut Tx) {
     super::show(ui, super::Destination::Settings, tx);
     open(ui, tx);
     let store = &mut ui.lab_store;
+    store.enabled_only = link.turned_on;
     store.tab = if link.turned_on {
         Tab::On
     } else {
@@ -448,7 +471,12 @@ pub(super) fn reveal(ui: &mut Ui, link: &LabsLink, tx: &mut Tx) {
     if let Some(search) = &link.search {
         store.search = TextEdit::new(search.clone());
     }
-    let Some(id) = &link.lab else { return };
+    let Some(named) = &link.lab else { return };
+    // Dev's Screenshots card owns the companion settings it replaced, so its
+    // old links land there; an id that names no feature (Annotate) stands as
+    // it is.
+    let id =
+        Feature::from_name(named).map_or(named.as_str(), |feature| feature.card_owner().name());
     match shown(ui).into_iter().find(|row| row.lab.id() == id) {
         Some(row) => {
             if link.category.is_none() {
@@ -534,10 +562,66 @@ fn find_cards(ui: &Ui) -> impl Iterator<Item = Row> {
     shown(ui).into_iter().filter(|row| !row.locked)
 }
 
-pub(super) fn search_entries(
-    ui: &Ui,
-) -> impl Iterator<Item = (Lab, &'static str, Cow<'static, str>, &'static str)> {
-    find_cards(ui).map(|row| (row.lab, row.title, row.about, group::name(row.group)))
+/// A lab as settings search lists it.
+pub(super) struct SearchEntry {
+    pub(super) lab: Lab,
+    pub(super) title: &'static str,
+    pub(super) english: &'static str,
+    /// The card's English summary, which search matches as keywords.
+    pub(super) english_about: &'static str,
+    pub(super) about: Cow<'static, str>,
+    pub(super) group: &'static str,
+}
+
+pub(super) fn search_entries(ui: &Ui) -> impl Iterator<Item = SearchEntry> {
+    find_cards(ui).map(move |row| SearchEntry::for_card(&row, ui.platform.caps.recording_options))
+}
+
+impl SearchEntry {
+    fn for_card(row: &Row, advanced: bool) -> Self {
+        let (english, english_about) = match row.lab {
+            Lab::Feature(Feature::ScreenRecording) if !advanced => (
+                Feature::ScreenRecording.title(),
+                "Record the screen under the pointer",
+            ),
+            Lab::Feature(feature) => (feature.title(), feature.summary()),
+            #[cfg(hex_capture)]
+            Lab::Annotate => (
+                "Annotate",
+                "Record your screen, draw on it, and talk over it with a shortcut",
+            ),
+        };
+        let about = row.about.clone();
+        #[cfg(hex_capture)]
+        let about = match row.lab {
+            Lab::Feature(Feature::ScreenRecording) => {
+                recording::terms(about.into_owned(), advanced).into()
+            }
+            #[cfg(target_os = "macos")]
+            Lab::Feature(Feature::Screenshots) if !row.on && crate::dev_build::is_dev_build() => {
+                format!(
+                    "{} {} {} {} {} {} {} keep screenshot history capture ocr pin markup desktop icons toolbar cursor shortcut",
+                    about,
+                    tr("Capture window"),
+                    tr("Capture full screen"),
+                    tr("Keep capture history"),
+                    tr("Keep screenshot history"),
+                    tr("Quick access"),
+                    tr("Toolbar position")
+                )
+                .into()
+            }
+            _ => about,
+        };
+        SearchEntry {
+            lab: row.lab,
+            title: row.title,
+            english,
+            english_about,
+            about,
+            group: group::name(row.group),
+        }
+    }
 }
 
 pub(super) fn reveal_card(ui: &mut Ui, lab: Lab, tx: &mut Tx) {
@@ -549,6 +633,13 @@ pub(super) fn reveal_card(ui: &mut Ui, lab: Lab, tx: &mut Tx) {
         },
         tx,
     );
+    // Reveal lands on the card that owns `lab` (dev folds the screenshot
+    // companions into Screenshots), so focus its switch.
+    let lab = match lab {
+        Lab::Feature(feature) => Lab::Feature(feature.card_owner()),
+        #[cfg(hex_capture)]
+        Lab::Annotate => Lab::Annotate,
+    };
     tx.focus(row_key(lab), true);
 }
 
@@ -562,7 +653,15 @@ fn rows(ui: &Ui) -> Vec<Row> {
             lab,
             icon: icon.unwrap_or_else(|| group::icon(group)),
             title: tr(feature.title()),
-            about: tr(feature.summary()).into(),
+            about: if feature == Feature::Screenshots
+                && Feature::UnifiedCapture.card_owner() == feature
+            {
+                tr("Use unified capture to take screenshots or copy text").into()
+            } else if feature == Feature::ScreenRecording && !caps.recording_options {
+                tr("Record the screen under the pointer").into()
+            } else {
+                tr(feature.summary()).into()
+            },
             note: None,
             on: feature.on(settings),
             locked: false,
@@ -601,8 +700,16 @@ fn rows(ui: &Ui) -> Vec<Row> {
         note: live_text_note(ui),
         ..live_text
     });
-    rows.push(row(Feature::FasterLiveText, None));
-    rows.push(row(Feature::StopPhrase, None));
+    let faster = row(Feature::FasterLiveText, None);
+    rows.push(Row {
+        note: remote_stream_note(ui),
+        ..faster
+    });
+    let stop_phrase = row(Feature::StopPhrase, None);
+    rows.push(Row {
+        note: remote_stream_note(ui),
+        ..stop_phrase
+    });
     if caps.os == super::platform::Os::Linux && ui.platform.wayland {
         let live_typing = row(Feature::LiveTyping, Some(&KEYBOARD));
         // An organization's lock and its note already say why the switch is
@@ -623,8 +730,12 @@ fn rows(ui: &Ui) -> Vec<Row> {
         }
     }
     rows.push(row(Feature::Appearance, Some(&PANEL)));
+    rows.push(row(Feature::RefinedNavigation, Some(&PANEL)));
     rows.push(row(Feature::ClassicIndicator, Some(&WAVE)));
     rows.push(row(Feature::RiseAndFallSounds, Some(&VOLUME)));
+    // Every OS's dictation can read text from the focused window screenshot
+    // locally and add it as context.
+    rows.push(row(Feature::LocalOcr, Some(&BOOK)));
     if caps.meetings {
         rows.push(row(Feature::MeetingShortcut, Some(&KEYBOARD)));
         rows.push(row(Feature::MeetingAudioSource, None));
@@ -633,6 +744,14 @@ fn rows(ui: &Ui) -> Vec<Row> {
         // macOS's menu bar, capsule, and Meetings pane offer the switch.
         if cfg!(target_os = "macos") {
             rows.push(row(Feature::MeetingMicrophoneMute, None));
+            rows.push(row(Feature::MeetingPause, None));
+        }
+        // The macOS and Windows dictation loops both mark their captures for
+        // the meeting track.
+        if cfg!(any(target_os = "macos", target_os = "windows")) {
+            rows.push(row(Feature::MeetingExcludeDictation, None));
+        }
+        if cfg!(target_os = "macos") {
             rows.push(row(Feature::MeetingRadar, None));
         }
         // macOS's status item shows the elapsed time beside the mark.
@@ -643,6 +762,10 @@ fn rows(ui: &Ui) -> Vec<Row> {
         // calendar read.
         if cfg!(target_os = "macos") {
             rows.push(row(Feature::CalendarMenu, Some(&CLOCK)));
+            // macOS's calendar read leaves the user's unanswered invitations out.
+            rows.push(row(Feature::HideUnansweredInvites, None));
+            // macOS's calendar read names the account a Meet call opens in.
+            rows.push(row(Feature::MeetCalendarAccount, None));
         }
         // Windows' UI Automation reader finds the Google Meet app's window.
         if caps.os == super::platform::Os::Windows && caps.meeting_speaker_names {
@@ -653,6 +776,10 @@ fn rows(ui: &Ui) -> Vec<Row> {
         rows.push(row(Feature::MeetingTags, None));
         rows.push(row(Feature::MeetingRetranscribe, None));
         rows.push(row(Feature::SpeakerDiarization, None));
+        // Only macOS decodes imported audio.
+        if caps.meeting_import {
+            rows.push(row(Feature::MeetingImportCli, None));
+        }
     }
     rows.push(row(Feature::VocabularyFiles, Some(&BOOK)));
     rows.push(row(Feature::VocabularySpellings, None));
@@ -669,6 +796,14 @@ fn rows(ui: &Ui) -> Vec<Row> {
     rows.push(row(Feature::ModelSwitchShortcut, Some(&KEYBOARD)));
     // Every OS's dictation runs limit Auto to the languages General lists.
     rows.push(row(Feature::OnlyMyLanguages, Some(&LANGUAGES)));
+    // Every OS's settings views can draw their rows in the new groups.
+    rows.push(row(Feature::NewSettingsWindow, Some(&PANEL)));
+    // Dev builds list every shortcut the current settings and desktop have in
+    // one read-only pane while New settings window is on.
+    rows.push(row(Feature::KeyboardShortcuts, Some(&KEYBOARD)));
+    // General's speech model picker offers remote speech sources for
+    // dictation and Annotate screen recordings.
+    rows.push(row(Feature::RemoteDictation, Some(&GLOBE)));
     // Every OS's paster can leave a dictation on the clipboard; only macOS's
     // and Windows' can skip the paste.
     rows.push(row(Feature::KeepOnClipboard, None));
@@ -678,6 +813,12 @@ fn rows(ui: &Ui) -> Vec<Row> {
     // Every OS's output stage reads its clipboard before its own paste
     // replaces it.
     rows.push(row(Feature::ClipboardPhrase, None));
+    // macOS's Translation framework translates one hold dictation into the
+    // chosen language.
+    if caps.os == super::platform::Os::Macos && (Feature::Translate.on_this_os() || ui.is_fixture())
+    {
+        rows.push(row(Feature::Translate, Some(&LANGUAGES)));
+    }
     // Every OS's paster can press Return after its paste.
     rows.push(row(Feature::YoloMode, None));
     if matches!(
@@ -720,6 +861,9 @@ fn rows(ui: &Ui) -> Vec<Row> {
             rows.push(row(Feature::SidedChords, Some(&KEYBOARD)));
             // macOS's shortcut machine reads it at each Toggle release.
             rows.push(row(Feature::TapOrHold, Some(&KEYBOARD)));
+            // macOS's shortcut machine tells Toggle's stopping press apart,
+            // and its audio owner skips the release tail for it.
+            rows.push(row(Feature::ToggleStopImmediately, Some(&KEYBOARD)));
             // macOS's menu-bar menu lists them.
             rows.push(row(Feature::RecentDictations, None));
             // macOS's status item hides itself while nothing records.
@@ -748,16 +892,28 @@ fn rows(ui: &Ui) -> Vec<Row> {
             // Hex's session tap takes the shortcut; ScreenCaptureKit shoots.
             #[cfg(hex_capture)]
             rows.push(row(Feature::Screenshots, Some(&CAMERA)));
-            // The screenshot cards' own poll closes a card left alone.
+            // Dev gathers the screenshot companions under the Screenshots
+            // card; stable keeps a card for each.
             #[cfg(hex_capture)]
-            rows.push(row(Feature::ScreenshotAutoClose, Some(&CAMERA)));
-            // One capture bar in the picker, Shift to annotate, and a Trash target for cards.
+            for feature in [Feature::ScreenshotAutoClose, Feature::UnifiedCapture] {
+                if feature.card_owner() == feature {
+                    rows.push(row(feature, Some(&CAMERA)));
+                }
+            }
+            // The screenshot editor's still Copy closes it and its card.
             #[cfg(hex_capture)]
-            rows.push(row(Feature::UnifiedCapture, Some(&CAMERA)));
+            rows.push(row(Feature::ScreenshotCopyCloses, Some(&CAMERA)));
+            // The recording overlay takes pointer moves over the selection
+            // while Shift alone is held.
+            #[cfg(hex_capture)]
+            rows.push(row(Feature::RecordingShiftInk, Some(&CAMERA)));
             // macOS 27's SCClipBufferingOutput keeps a rolling 15 s display ring in replayd.
             #[cfg(hex_capture)]
             if Feature::AnnotateReplay.on_this_os() {
-                rows.push(row(Feature::AnnotateReplay, Some(Pane::Annotate.icon())));
+                rows.push(row(
+                    Feature::AnnotateReplay,
+                    Some(&super::sidebar::SCRAWL_ICON),
+                ));
             }
             // Hex's session tap hands a finished capsule the capture shortcut.
             #[cfg(hex_capture)]
@@ -767,6 +923,10 @@ fn rows(ui: &Ui) -> Vec<Row> {
                 rows.push(row(Feature::AnnotateArrowSuggestions, Some(&KEYBOARD)));
             }
         }
+    }
+    #[cfg(hex_capture)]
+    if Feature::ScreenRecording.on_this_os() {
+        rows.push(row(Feature::ScreenRecording, Some(&CAMERA)));
     }
     // The ISO section key, left of 1, may be a shortcut with no modifier
     // (Labs › § key alone, Linux and macOS).
@@ -888,6 +1048,10 @@ fn rows(ui: &Ui) -> Vec<Row> {
         ..row(Feature::KQuantModels, None)
     });
     rows.push(row(Feature::PickerDownloaded, None));
+    // Windows' SSPI gives the signed-in user's proxy sign-in.
+    if caps.os == super::platform::Os::Windows {
+        rows.push(row(Feature::WindowsProxySignIn, None));
+    }
     // The card names the kinds the drop target offers, unless an
     // organization's lock already says why it can't be used.
     let drop = row(Feature::DropTranscribe, Some(&WAVE));
@@ -960,16 +1124,16 @@ fn rows(ui: &Ui) -> Vec<Row> {
         rows.push(row(Feature::AnnotateAgentInstall, Some(&TERMINAL)));
         rows.push(row(
             Feature::AnnotateLastSession,
-            Some(Pane::Annotate.icon()),
+            Some(&super::sidebar::SCRAWL_ICON),
         ));
         rows.push(row(
             Feature::AnnotateRepeatSend,
-            Some(Pane::Annotate.icon()),
+            Some(&super::sidebar::SCRAWL_ICON),
         ));
         let locked = crate::policy::Policy::current().locks(crate::policy::Lock::Annotate);
         rows.push(Row {
             lab: Lab::Annotate,
-            icon: Pane::Annotate.icon(),
+            icon: &super::sidebar::SCRAWL_ICON,
             title: tr("Annotate"),
             about: if locked {
                 super::managed_note().into()
@@ -983,55 +1147,6 @@ fn rows(ui: &Ui) -> Vec<Row> {
         });
     }
     rows
-}
-
-/// The Live text card's line when it can't show words: the selected model's
-/// own catalog flag, or a Linux speech engine explicitly set to the CPU
-/// (which never streams). `None` when nothing known would stop it, and for an
-/// imported model, whose streaming is only known once it loads.
-fn live_text_note(ui: &Ui) -> Option<String> {
-    let cpu_engine = ui.platform.caps.os == super::platform::Os::Linux
-        && ui.settings.transcription_device == crate::app_settings::TranscriptionDevice::Cpu;
-    live_text_note_for(
-        ui.settings.transcription.model,
-        &ui.settings.transcription.language,
-        cpu_engine,
-    )
-}
-
-/// [`live_text_note`] over the model, language, and engine choice, so its
-/// copy is tested without a window.
-fn live_text_note_for(
-    model: crate::transcription::models::TranscriptionModelId,
-    language: &str,
-    cpu_engine: bool,
-) -> Option<String> {
-    use crate::transcription::models::{MODELS, TranscriptionModelId, definition};
-    // An imported model's catalog entry says it can't stream, but its GGUF is
-    // only checked when it loads.
-    if matches!(model, TranscriptionModelId::Custom(_)) {
-        return None;
-    }
-    if definition(model).streams {
-        return cpu_engine
-            .then(|| tr("Live words need the GPU, and Speech engine is set to CPU").to_owned());
-    }
-    let streaming: Vec<&str> = MODELS
-        .iter()
-        .filter(|model| model.streams && model.available() && model.supports_language(language))
-        .map(|model| model.name.as_ref())
-        .collect();
-    match streaming.as_slice() {
-        [first, second, ..] => Some(tr_named(
-            "This speech model doesn't show live words. Pick {first} or {second}.",
-            &[("first", first), ("second", second)],
-        )),
-        [only] => Some(tr_fill(
-            "This speech model doesn't show live words. Pick {}.",
-            only,
-        )),
-        [] => Some(tr("The selected speech model doesn't show live words").to_owned()),
-    }
 }
 
 fn flip(ui: &mut Ui, lab: Lab) {
@@ -1097,6 +1212,16 @@ fn flip(ui: &mut Ui, lab: Lab) {
         // Hex hears the browser through System Audio Recording.
         Feature::PauseBrowser if on && !ui.platform.system_audio => {
             ui.ask(super::platform::PlatformRequest::SystemAudio);
+        }
+        // Both the featured card and its normal row toggle through `flip`.
+        #[cfg(all(target_os = "macos", hex_capture))]
+        Feature::LocalOcr if on => super::screen_recording::request(),
+        // Cancel any in-flight Console login or catalog poll when the lab
+        // turns off, and close any open Console picker menu.
+        Feature::RemoteDictation if !on => {
+            ui.close_modal_if(super::Modal::RemoteDictation);
+            super::picker::remote::close_overlay(ui);
+            super::picker::remote::deactivate(ui);
         }
         _ => {}
     }
@@ -1167,10 +1292,12 @@ fn extras(ui: &Ui, p: Paint, entry: &Row, layer: &mut Vec<El>) -> Option<El> {
                 )
                 .child(appearance_theme(ui, p)),
         ),
+        Lab::Feature(Feature::NewSettingsWindow) => Some(new_settings::body(ui, p)),
         Lab::Feature(Feature::VoicePrompt) => Some(voice_prompt::body(ui, p)),
         Lab::Feature(Feature::StopPhrase) => Some(stop_phrase::body(ui, p)),
         Lab::Feature(Feature::Signature) => Some(signature::body(ui, p)),
         Lab::Feature(Feature::ClipboardPhrase) => Some(clipboard_phrase::body(ui, p)),
+        Lab::Feature(Feature::Translate) => Some(translate::body(ui, p, layer)),
         #[cfg(target_os = "macos")]
         Lab::Feature(Feature::HudHeight) => Some(hud_height::body(ui, p)),
         Lab::Feature(Feature::DictationStyle) => Some(
@@ -1190,11 +1317,13 @@ fn extras(ui: &Ui, p: Paint, entry: &Row, layer: &mut Vec<El>) -> Option<El> {
         // Wayland reports no file drags, so its card offers the file dialog.
         Lab::Feature(Feature::DropTranscribe) => Some(super::drop_transcribe::card(p)),
         #[cfg(all(target_os = "macos", hex_capture))]
-        Lab::Feature(Feature::Screenshots) => Some(screenshots::body(
-            ui,
-            p,
-            crate::screenshots::system_takes_shortcut(),
-        )),
+        Lab::Feature(Feature::Screenshots) => Some(screenshots::body(ui, p)),
+        #[cfg(hex_capture)]
+        Lab::Feature(Feature::ScreenRecording) => Some(recording::card(ui, p)),
+        #[cfg(all(target_os = "macos", hex_capture))]
+        Lab::Feature(Feature::LocalOcr) => {
+            super::screen_recording::row(ui, p, "local-ocr-screen-recording")
+        }
         _ => None,
     }
 }
@@ -1210,10 +1339,17 @@ fn caps_lock_light(ui: &Ui, p: Paint) -> El {
         .iter()
         .position(|light| *light == ui.settings.labs.caps_lock_light)
         .unwrap_or(0);
-    controls::segmented(p, "caps-lock-light", &labels, selected, |ui, index| {
-        let light = CapsLockLight::ALL[index];
-        ui.update(|settings| settings.labs.caps_lock_light = light);
-    })
+    controls::segmented(
+        p,
+        "caps-lock-light",
+        tr("Recording light"),
+        &labels,
+        selected,
+        |ui, index| {
+            let light = CapsLockLight::ALL[index];
+            ui.update(|settings| settings.labs.caps_lock_light = light);
+        },
+    )
 }
 
 /// Which of the four styles every dictation is written as. Four labels no
@@ -1256,10 +1392,17 @@ fn appearance_theme(ui: &Ui, p: Paint) -> El {
         .iter()
         .position(|theme| *theme == ui.settings.labs.appearance_theme)
         .unwrap_or(0);
-    controls::segmented(p, "appearance-theme", &labels, selected, |ui, index| {
-        let theme = AppearanceTheme::ALL[index];
-        ui.update(|settings| settings.labs.appearance_theme = theme);
-    })
+    controls::segmented(
+        p,
+        "appearance-theme",
+        tr("Theme"),
+        &labels,
+        selected,
+        |ui, index| {
+            let theme = AppearanceTheme::ALL[index];
+            ui.update(|settings| settings.labs.appearance_theme = theme);
+        },
+    )
 }
 
 /// How long the model sits unused before it unloads.
@@ -1272,7 +1415,13 @@ fn unload_after(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     let selected = UNLOAD_IDLE_MINUTES
         .iter()
         .position(|minutes| *minutes == ui.settings.labs.unload_idle_minutes)
-        .unwrap_or(1);
+        .or_else(|| {
+            let default = crate::app_settings::LabsSettings::default().unload_idle_minutes;
+            UNLOAD_IDLE_MINUTES
+                .iter()
+                .position(|minutes| *minutes == default)
+        })
+        .unwrap_or(0);
     super::general::quiet_select(
         ui,
         p,
@@ -1416,5 +1565,18 @@ mod tests {
             .expect("a note");
         assert!(note.contains(tr("Speech engine")), "{note:?}");
         assert!(note.to_lowercase().contains("gpu"), "{note:?}");
+    }
+
+    /// Turning off the Remote dictation lab closes its settings dialog.
+    #[test]
+    fn turning_off_remote_dictation_closes_its_settings_dialog() {
+        let mut settings = crate::app_settings::AppSettings::default();
+        settings.labs.remote_dictation = true;
+        let mut ui = Ui::with(settings, super::super::Service::Fixture(Vec::new()));
+        ui.open_modal(super::super::Modal::RemoteDictation);
+        flip(&mut ui, Lab::Feature(Feature::RemoteDictation));
+        assert!(!ui.settings.labs.remote_dictation);
+        assert!(!ui.is_modal(super::super::Modal::RemoteDictation));
+        assert!(ui.open.is_none());
     }
 }

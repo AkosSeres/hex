@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
+import ly.anoma.hex.keyboard.CustomHeight
+import ly.anoma.hex.keyboard.HardwareShortcut
 import ly.anoma.hex.keyboard.HeldDeleteWords
 import ly.anoma.hex.keyboard.HoldDelay
 import ly.anoma.hex.keyboard.KeyClick
@@ -117,6 +119,15 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var arabicLayout: Boolean
         get() = prefs.getBoolean(ARABIC_LAYOUT, false)
         set(value) { prefs.edit().putBoolean(ARABIC_LAYOUT, value).apply() }
+    /** Labs › Keyboard › Korean layout: 한국어's 두벌식 keys join Keyboard › Keyboard layout, their jamo composed into
+     * syllables as typed, with no typing model. Off by default; the chosen layout is kept while it is off. */
+    var koreanLayout: Boolean
+        get() = prefs.getBoolean(KOREAN_LAYOUT, false)
+        set(value) { prefs.edit().putBoolean(KOREAN_LAYOUT, value).apply() }
+    /** The layout pinned in Keyboard › Keyboard layout, unless it is a Labs one whose switch is off: it stays saved,
+     * so turning the lab back on restores it. */
+    val pinnedLayout: Spoken?
+        get() = layout?.takeIf { it in Spoken.available(arabicLayout, koreanLayout) }
     /** Labs › Keyboard › SwiftKey words: the words imported from another keyboard's export ([ImportedWords])
      * join your own words in suggestions. Off by default; the imported list stays on the phone while off. */
     var importedWords: Boolean
@@ -206,6 +217,11 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var offerCopied: Boolean
         get() = prefs.getBoolean(OFFER_COPIED, false)
         set(value) { prefs.edit().putBoolean(OFFER_COPIED, value).apply() }
+    /** Labs › Keyboard › Clipboard keys: Copy, Paste and Clipboard icons beside the Hex key while the strip is idle
+     * ([ly.anoma.hex.keyboard.ClipboardKeys], #4353). Off by default. */
+    var clipboardKeys: Boolean
+        get() = prefs.getBoolean(CLIPBOARD_KEYS, false)
+        set(value) { prefs.edit().putBoolean(CLIPBOARD_KEYS, value).apply() }
     /** Labs › Keyboard › Password manager suggestions: Android's inline autofill suggestions in the
      * strip, off by default. Hex shows the service's own chips and never reads them. */
     var passwordManagerSuggestions: Boolean
@@ -241,8 +257,17 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var keyClickPercent: Int
         get() = KeyClick.clamp(prefs.getInt(KEY_CLICK_PERCENT, KeyClick.DEFAULT))
         set(value) { prefs.edit().putInt(KEY_CLICK_PERCENT, KeyClick.clamp(value)).apply() }
-    /** The percent the keys click at, or null for the phone's own level (the lab off). */
-    val clickPercent: Int? get() = if (keyClickVolume) keyClickPercent else null
+    /** Labs › Keyboard › Silent keys: the keys play no click at all, while haptics and dictation sounds stay (#4357).
+     * Off by default. */
+    var silentKeys: Boolean
+        get() = prefs.getBoolean(SILENT_KEYS, false)
+        set(value) { prefs.edit().putBoolean(SILENT_KEYS, value).apply() }
+    /** The percent the keys click at, [KeyClick.SILENT] for none (Silent keys), or null for the phone's own level. */
+    val clickPercent: Int? get() = when {
+        silentKeys -> KeyClick.SILENT
+        keyClickVolume -> keyClickPercent
+        else -> null
+    }
     /** Labs › Keyboard › Keypress vibration strength: typing taps at [keyVibrationPercent] of the vibrator's range
      * instead of its default tap, on phones with amplitude control (#3319). Off by default. */
     var keyVibration: Boolean
@@ -274,10 +299,31 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var height: KeyboardHeight
         get() = KeyboardHeight.of(prefs.getString(HEIGHT, null))
         set(value) { prefs.edit().putString(HEIGHT, value.key).apply() }
+    /** Labs › Keyboard › Custom height: the rows at [customHeightPercent] of Normal's step instead of [height]'s (#4077).
+     * Off by default. */
+    var customHeight: Boolean
+        get() = prefs.getBoolean(CUSTOM_HEIGHT, false)
+        set(value) { prefs.edit().putBoolean(CUSTOM_HEIGHT, value).apply() }
+    /** Labs › Keyboard › Custom height's slider, [CustomHeight.MIN]–[CustomHeight.MAX]%: the chosen [height]'s until it
+     * is moved, and kept while the lab is off. */
+    var customHeightPercent: Int
+        get() = CustomHeight.clamp(prefs.getInt(CUSTOM_HEIGHT_PERCENT, height.percent))
+        set(value) { prefs.edit().putInt(CUSTOM_HEIGHT_PERCENT, CustomHeight.clamp(value)).apply() }
+    /** The rows' step as a share of Normal's: [height]'s, or the slider's with the lab on. */
+    val heightShare: Float get() = if (customHeight) customHeightPercent / 100f else height.share
     /** Labs › Keyboard › Hold delay: Default (today's timing) until another step is chosen. */
     var holdDelay: HoldDelay
         get() = HoldDelay.of(prefs.getString(HOLD_DELAY, null))
         set(value) { prefs.edit().putString(HOLD_DELAY, value.key).apply() }
+    /** Labs › Keyboard › Hold delay › Custom's slider, [HoldDelay.CUSTOM_MIN]–[HoldDelay.CUSTOM_MAX] ms (#4070); kept
+     * while another step is chosen. */
+    var holdDelayCustom: Int
+        get() = HoldDelay.clampCustom(prefs.getInt(HOLD_DELAY_CUSTOM, HoldDelay.Custom.millis.toInt()))
+        set(value) { prefs.edit().putInt(HOLD_DELAY_CUSTOM, HoldDelay.clampCustom(value)).apply() }
+    /** How long a key is held before its accents or symbols show, at the chosen [holdDelay]. */
+    val holdKeysMillis: Long get() = holdDelay.keys(holdDelayCustom)
+    /** How long the space bar is held before its hold acts, from Android's [system] touch-and-hold delay. */
+    fun holdSpaceMillis(system: Long): Long = holdDelay.space(system, holdDelayCustom)
     /** Labs › Keyboard › Key colors: the keys in [keyColor]'s colours, off by default. */
     var keyColors: Boolean
         get() = prefs.getBoolean(KEY_COLORS, false)
@@ -295,6 +341,16 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var hardwareKeyboard: Boolean
         get() = prefs.getBoolean(HARDWARE_KEYBOARD, false)
         set(value) { prefs.edit().putBoolean(HARDWARE_KEYBOARD, value).apply() }
+    /** Labs › Keyboard › Hardware keyboard › Dictation shortcut (#4262): the physical keyboard's chord that starts and
+     * stops a dictation, Ctrl+Space until another is picked; kept while the lab is off. */
+    var hardwareShortcut: HardwareShortcut
+        get() = HardwareShortcut.of(prefs.getString(HARDWARE_SHORTCUT, null))
+        set(value) { prefs.edit().putString(HARDWARE_SHORTCUT, value.key).apply() }
+    /** Labs › Keyboard › Hardware keyboard › Hold the shortcut to talk (#4262): a dictation the shortcut started while
+     * held past the hold delay finishes when it is let go; a tap still leaves it hands-free. Off by default. */
+    var hardwareShortcutHold: Boolean
+        get() = prefs.getBoolean(HARDWARE_SHORTCUT_HOLD, false)
+        set(value) { prefs.edit().putBoolean(HARDWARE_SHORTCUT_HOLD, value).apply() }
     /** Labs › Keyboard › Test keyboard on Home: the practice field moves from Keyboard to Home (#2801). Off by default. */
     var testKeyboardOnHome: Boolean
         get() = prefs.getBoolean(TEST_KEYBOARD_ON_HOME, false)
@@ -339,6 +395,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val COMPACT_GERMAN = "compactGerman"
         const val HUNGARIAN_QWERTY = "hungarianQwerty"
         const val ARABIC_LAYOUT = "arabicLayout"
+        const val KOREAN_LAYOUT = "koreanLayout"
         const val LEARN_WORDS = "learnWords"
         const val ADAPTIVE_TOUCH = "adaptiveTouch"
         const val FAST_TAPS = "fastTaps"
@@ -353,22 +410,29 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val PASSWORD_MANAGER_SUGGESTIONS = "passwordManagerSuggestions"
         const val CLIPBOARD_HISTORY = "clipboardHistory"
         const val OFFER_COPIED = "offerCopied"
+        const val CLIPBOARD_KEYS = "clipboardKeys"
         const val VOICE_ONLY = "voiceOnly"
         const val VOICE_BAR_FROM_MENU = "voiceBarFromMenu"
         const val VOICE_BAR_FIRST = "voiceBarFirst"
         const val HEIGHT = "keyboardHeight"
+        const val CUSTOM_HEIGHT = "customKeyboardHeight"
+        const val CUSTOM_HEIGHT_PERCENT = "customKeyboardHeightPercent"
         const val HOLD_DELAY = "holdDelay"
+        const val HOLD_DELAY_CUSTOM = "holdDelayCustom"
         const val HEX_KEY_LEFT = "hexKeyLeft"
         const val HOLD_SPACE = "holdSpace"
         const val VOLUME_IN_MENU = "volumeInMenu"
         const val RECENT_LANGUAGES_FIRST = "recentLanguagesFirst"
         const val KEY_CLICK_VOLUME = "keyClickVolume"
         const val KEY_CLICK_PERCENT = "keyClickPercent"
+        const val SILENT_KEYS = "silentKeys"
         const val KEY_VIBRATION = "keyVibration"
         const val KEY_VIBRATION_PERCENT = "keyVibrationPercent"
         const val KEY_COLORS = "keyColors"
         const val KEY_COLOR = "keyColor"
         const val HARDWARE_KEYBOARD = "hardwareKeyboard"
+        const val HARDWARE_SHORTCUT = "hardwareShortcut"
+        const val HARDWARE_SHORTCUT_HOLD = "hardwareShortcutHold"
         const val TEST_KEYBOARD_ON_HOME = "testKeyboardOnHome"
     }
 }

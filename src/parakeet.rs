@@ -12,15 +12,20 @@ use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, TimestampKind};
 
 use crate::continuation::InputActivity;
 use crate::dictation::context::ContextSnapshot;
+use crate::dictation::listener_wake::{ListenerWake, WakingSender};
+#[cfg(test)]
 use crate::dictation::paste_last::LastDictation;
 use crate::dictation::processor::ProcessingObservation;
 use crate::dictation::{DictationClip, correction_watch, pad_for_parakeet};
 use crate::history::History;
 #[cfg(test)]
 use crate::history::HistoryKind;
-use crate::paste::{PasteMode, Paster};
+#[cfg(test)]
+use crate::paste::PasteMode;
+use crate::paste::Paster;
+use crate::transcription::PendingTranscription;
 use crate::transcription::WarmTranscriber;
-use crate::transcription::engine::{PendingTranscript, TranscriptionEngine};
+use crate::transcription::engine::TranscriptionEngine;
 use crate::transcription::gguf_session::{OfflineGgufSession, output_truncated};
 use crate::transcription::models::{
     TranscriptionModelId, TranscriptionSelection, model_path, validate,
@@ -88,9 +93,10 @@ pub use crate::dictation::modes::output::OutputTarget as TranscriptionTarget;
 struct InferenceJob {
     ticket: OutputTicket,
     job_id: DictationJobId,
+    remote_model: Option<String>,
     control: Arc<JobControl>,
     submitted_at: Instant,
-    transcript: PendingTranscript,
+    transcript: Box<dyn PendingTranscription>,
     audio_ms: u64,
     prepare_ms: u128,
     target: TranscriptionTarget,
@@ -110,11 +116,15 @@ struct InferenceJob {
     /// Labs › Stop phrase: the words its capture ended with, read when the
     /// phrase was heard, removed from the transcript before processing.
     stop_phrase: Option<String>,
+    /// Whether this job runs the local model. A remote job only waits on the
+    /// network, so it must not hold the dictation inference guard meetings
+    /// and Annotate check.
+    local_inference: bool,
 }
-
 struct ProcessorJob {
     ticket: OutputTicket,
     job_id: DictationJobId,
+    remote_model: Option<String>,
     control: Arc<JobControl>,
     target: TranscriptionTarget,
     text: String,
@@ -124,6 +134,7 @@ struct ProcessorJob {
     timings: JobTimings,
     recording: Option<crate::history::Recording>,
     paste_audio: Option<Vec<f32>>,
+    ocr_prompt: Option<String>,
 }
 
 /// Pipeline timings carried from inference through output for the final log.
@@ -146,6 +157,8 @@ struct CompletedTranscript {
     nothing: bool,
     /// Corrected local transcript before mode processing.
     raw: String,
+    /// The local OCR text that prompted this transcription, when one did.
+    ocr_prompt: Option<String>,
     application: Option<String>,
     /// [`crate::dictation::context::ContextSnapshot::bundle_name`].
     bundle_name: Option<String>,
@@ -171,6 +184,7 @@ enum OutputJob {
     Completed {
         ticket: OutputTicket,
         job_id: DictationJobId,
+        remote_model: Option<String>,
         control: Arc<JobControl>,
         target: TranscriptionTarget,
         result: Box<Result<CompletedTranscript, String>>,
@@ -228,19 +242,28 @@ impl JobControl {
     }
 }
 
+mod hotkey;
+mod inference_worker;
 mod ordered;
+mod process_text;
+mod remote;
+
+use inference_worker::{join as join_worker, run as run_inference_worker};
 use ordered::{OrderedOutputs, OutputTicket, TicketKind};
+use process_text::process_job_text;
+use remote::{PendingRemote, RemoteOwner};
 
 pub struct DictationWorker {
     engine: Option<Arc<TranscriptionEngine>>,
     inference_jobs: Option<SyncSender<InferenceJob>>,
     output_jobs: Option<SyncSender<OutputJob>>,
     events: Receiver<WorkerEvent>,
-    event_sender: mpsc::Sender<WorkerEvent>,
+    event_sender: WakingSender<WorkerEvent>,
     state: Arc<Mutex<WorkerState>>,
     inference_worker: Option<thread::JoinHandle<()>>,
     processor_workers: Vec<thread::JoinHandle<()>>,
     output_worker: Option<thread::JoinHandle<()>>,
+    remote_worker: Arc<Mutex<RemoteOwner>>,
 }
 
 #[derive(Default)]
@@ -258,6 +281,10 @@ struct WorkerState {
     /// Whether the dictation shortcut, rather than `hex dictation`, started
     /// the capture now recording (Labs › YOLO mode).
     started_by_shortcut: bool,
+    /// The hotkey capture's remote choice and its own optional attachments.
+    remote: Option<crate::transcription::remote::RemoteCapture>,
+    /// The hotkey capture's local OCR context, owned by this capture alone.
+    ocr: Option<crate::dictation::ocr_capture::OcrCapture>,
 }
 
 impl WorkerState {
@@ -275,6 +302,7 @@ impl DictationWorker {
         activity: InputActivity,
         transformations: Arc<crate::personal_commands::TransformationClient>,
         history: Option<History>,
+        wake: ListenerWake,
     ) -> Self {
         const PROCESSOR_WORKERS: usize = 2;
         // Admission caps accepted jobs, so a submitted job always has a slot.
@@ -282,15 +310,19 @@ impl DictationWorker {
             mpsc::sync_channel::<InferenceJob>(MAX_PENDING_OUTPUTS);
         let (processor_jobs, processor_receiver) = mpsc::sync_channel::<ProcessorJob>(4);
         let (output_jobs, output_receiver) = mpsc::sync_channel::<OutputJob>(8);
+        // Every event wakes the listener's idle wait, so a finished job's
+        // paste reaches the HUD without waiting out that sleep (#4021).
         let (event_sender, events) = mpsc::channel();
+        let event_sender = WakingSender::new(event_sender, wake);
         let state = Arc::new(Mutex::new(WorkerState::default()));
 
         let (_, selection) = crate::app_settings::transcription_selection();
         // Labs › Free memory when idle parks a GGUF model at launch too:
         // the first dictation reloads it, so memory stays free until then.
         // Apple Speech holds no model of Hex's and stays loaded.
-        let parked = crate::labs::unload_idle().is_some()
-            && validate(&selection).is_ok_and(|definition| definition.runtime.is_gguf());
+        let parked = crate::transcription::remote::RemoteCapture::active()
+            || (crate::labs::unload_idle().is_some()
+                && validate(&selection).is_ok_and(|definition| definition.runtime.is_gguf()));
         let engine = if parked {
             TranscriptionEngine::start_parked(selection)
         } else {
@@ -326,6 +358,7 @@ impl DictationWorker {
         let output_worker = thread::spawn({
             let state = state.clone();
             let events = event_sender.clone();
+            let history = history.clone();
             move || run_output_worker(output_receiver, activity, history, &state, &events)
         });
 
@@ -358,7 +391,17 @@ impl DictationWorker {
             inference_worker: Some(inference_worker),
             processor_workers,
             output_worker: Some(output_worker),
+            remote_worker: Arc::new(Mutex::new(RemoteOwner::default())),
         }
+    }
+
+    /// Whether this recording is pinned to a remote backend.
+    pub(crate) fn remote_pinned(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remote
+            .is_some()
     }
 
     /// Labs › Return to app (macOS): remembers the app in front as this
@@ -395,7 +438,7 @@ impl DictationWorker {
         context: ContextSnapshot,
         stop_phrase: Option<String>,
     ) -> Result<DictationJobId, &'static str> {
-        self.submit(clip, target, context, None, stop_phrase, None)
+        self.submit(clip, target, context, None, stop_phrase, None, None)
     }
 
     /// Like [`Self::transcribe`], for a shortcut capture released at
@@ -409,11 +452,20 @@ impl DictationWorker {
         stop_phrase: Option<String>,
         released_at: Instant,
     ) -> Result<DictationJobId, &'static str> {
-        self.submit(clip, target, context, None, stop_phrase, Some(released_at))
+        self.submit(
+            clip,
+            target,
+            context,
+            None,
+            stop_phrase,
+            Some(released_at),
+            None,
+        )
     }
 
     /// Like a paste, but the transcript (processed unless `raw`) goes to
-    /// `print`.
+    /// `print`. A translation reply gets raw trimmed words, with no processing
+    /// or other output side effects.
     pub fn transcribe_printed(
         &self,
         clip: DictationClip,
@@ -422,14 +474,35 @@ impl DictationWorker {
         context: ContextSnapshot,
         stop_phrase: Option<String>,
     ) -> Result<DictationJobId, &'static str> {
-        let target = if raw {
+        let translation = if let crate::control::PrintReply::Translation(id) = &print {
+            crate::translate::released(*id);
+            Some(*id)
+        } else {
+            None
+        };
+        let target = if translation.is_some() {
+            TranscriptionTarget::Translate
+        } else if raw {
             TranscriptionTarget::RawPrint
         } else {
             TranscriptionTarget::Print
         };
-        self.submit(clip, target, context, Some(print), stop_phrase, None)
+        match self.submit(clip, target, context, Some(print), stop_phrase, None, None) {
+            Ok(job) => Ok(job),
+            Err(error) => {
+                if let Some(id) = translation {
+                    crate::translate::transcript(id, crate::control::PrintedTranscript::NoSpeech);
+                }
+                Err(error)
+            }
+        }
     }
 
+    /// service_remote is a programmatic capture's pinned remote choice;
+    /// hotkey captures pass None and take `state.remote` pinned at Start
+    /// under this lock, just like `state.ocr`. The output target never
+    /// selects a backend.
+    #[allow(clippy::too_many_arguments)]
     fn submit(
         &self,
         mut clip: DictationClip,
@@ -438,8 +511,14 @@ impl DictationWorker {
         print: Option<crate::control::PrintReply>,
         stop_phrase: Option<String>,
         released_at: Option<Instant>,
+        service_remote: Option<crate::transcription::remote::RemoteCapture>,
     ) -> Result<DictationJobId, &'static str> {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let remote = if matches!(target, TranscriptionTarget::Service) {
+            service_remote
+        } else {
+            state.remote.take()
+        };
         let job_id = DictationJobId(state.next_output_sequence()?);
         // Labs › Return to app: only a paste returns to an app; a printing
         // stop and the service never paste.
@@ -494,29 +573,80 @@ impl DictationWorker {
         // it, so its copy is made here, and only when one of them is on. Their
         // own work runs once inference is dispatched: nothing a person waits on
         // sits between the release and the model.
-        let keep_recording =
-            !matches!(target, TranscriptionTarget::Service) && crate::labs::keep_recordings();
+        let may_retain_audio = target.may_retain_audio();
+        let keep_recording = may_retain_audio
+            && !matches!(target, TranscriptionTarget::Service)
+            && crate::labs::keep_recordings();
         let paste_audio = matches!(
             target,
             TranscriptionTarget::Paste | TranscriptionTarget::RawPaste
         ) && crate::labs::paste_dictation_audio()
             && crate::paste::audio_fits_wav_cap(samples.len());
-        let retain_audio = crate::dictation::diagnostics::enabled();
+        let retain_audio = may_retain_audio && crate::dictation::diagnostics::enabled();
         let copied = (keep_recording || paste_audio || retain_audio).then(|| samples.clone());
         let prepare_ms = submitted_at.elapsed().as_millis();
-        let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
-            let _busy = DictationInference::begin();
-            let transcriber = model
-                .activate(&selection)
-                .map_err(|error| error.to_string())?;
-            crate::dictation::vocabulary::for_capture(&screen_terms, || {
-                transcriber.transcribe_with_language(samples)
-            })
-            .map_err(|error| error.to_string())
+        let remote_model =
+            crate::transcription::remote::RemoteCapture::model_label_of(remote.as_ref());
+        // Words on screen already read for this capture join a hotkey
+        // remote capture's pinned hotwords at submission. A programmatic
+        // capture stays audio-only and ignores them.
+        let remote = remote.map(|mut remote| {
+            remote.extend_screen_terms(&screen_terms);
+            remote
         });
-        let transcript = engine
-            .finish_with_chunks(stream, pause_chunks, samples, offline)
-            .map_err(|_| "dictation worker is unavailable")?;
+        let local_inference = remote.is_none();
+        // `state` is already locked here; read `ocr` through the guard instead
+        // of re-locking `self.state`, and leave hotkey OCR alone for Service.
+        let mut capture_ocr = (!matches!(target, TranscriptionTarget::Service))
+            .then(|| state.ocr.take())
+            .flatten();
+        if !local_inference {
+            capture_ocr = None;
+        }
+        let transcript: Box<dyn PendingTranscription> = match remote {
+            // Waiting for the capture's attachments and submitting the
+            // request belong to the inference stage, not the shortcut/hotkey
+            // event path.
+            Some(remote) => Box::new(PendingRemote {
+                capture: Some(remote),
+                samples: Some(samples),
+                worker: self.remote_worker.clone(),
+            }),
+            None => {
+                let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
+                    let _busy = DictationInference::begin();
+                    let transcriber = model
+                        .activate(&selection)
+                        .map_err(|error| error.to_string())?;
+                    crate::dictation::ocr_capture::with_ocr_prompt(
+                        capture_ocr.as_mut(),
+                        |ocr_prompt| {
+                            crate::dictation::vocabulary::for_capture(&screen_terms, || {
+                                transcriber
+                                    .transcribe_with_language(samples)
+                                    .map(|mut heard| {
+                                        heard.ocr_prompt = ocr_prompt.map(str::to_owned);
+                                        heard
+                                    })
+                            })
+                        },
+                    )
+                    .map_err(|error| error.to_string())
+                });
+                Box::new(
+                    engine
+                        .finish_with_chunks(stream, pause_chunks, samples, offline)
+                        .map_err(|_| "dictation worker is unavailable")?,
+                )
+            }
+        };
+        let ticket = OutputTicket::new(
+            job_id.0,
+            TicketKind::Dictation { job_id, target },
+            self.state.clone(),
+            output.clone(),
+            self.event_sender.clone(),
+        );
         let (recording, paste_audio) = match copied {
             Some(audio) => {
                 if retain_audio {
@@ -534,16 +664,10 @@ impl DictationWorker {
             }
             None => (None, None),
         };
-        let ticket = OutputTicket::new(
-            job_id.0,
-            TicketKind::Dictation { job_id, target },
-            self.state.clone(),
-            output.clone(),
-            self.event_sender.clone(),
-        );
         match jobs.try_send(InferenceJob {
             ticket,
             job_id,
+            remote_model,
             control,
             submitted_at,
             transcript,
@@ -557,6 +681,7 @@ impl DictationWorker {
             paste_audio,
             send_gate,
             stop_phrase,
+            local_inference,
         }) {
             Ok(()) => {
                 state.next_sequence += 1;
@@ -609,6 +734,22 @@ impl DictationWorker {
                 }
             })
             .map_err(|_| "dictation worker is unavailable")
+    }
+
+    /// Parks the loaded local speech model, freeing its memory until a later
+    /// local request reloads it. The selection stays remembered.
+    pub fn park(&self) {
+        if let Some(engine) = &self.engine {
+            engine.park();
+        }
+    }
+
+    /// Replaces the selection remembered by a parked engine without loading
+    /// it now.
+    pub fn set_parked_selection(&self, selection: TranscriptionSelection) {
+        if let Some(engine) = &self.engine {
+            engine.set_parked_selection(selection);
+        }
     }
 
     /// Pastes the newest dictation or Annotate capture, as a tap of Paste
@@ -699,7 +840,22 @@ impl DictationWorker {
     }
 
     fn shutdown(&mut self) {
-        // Accepted jobs still finish: the inference worker drains its queue.
+        // Stop remote work before draining inference: a wait on an HTTP
+        // exchange can otherwise keep the inference worker, and Quit,
+        // blocked. Marking the owner stopped first makes a submission
+        // racing this shutdown fail instead of starting a new worker; the
+        // stopped worker is shut down outside the mutex.
+        let remote = self
+            .remote_worker
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .stop();
+        if let Some(mut remote) = remote {
+            remote.shutdown();
+        }
+        // Accepted local jobs still finish: the inference worker drains its
+        // queue. Remote work was stopped above, so a remote wait fails now
+        // instead of holding this join.
         self.inference_jobs.take();
         join_worker(self.inference_worker.take(), "dictation inference");
         for worker in self.processor_workers.drain(..) {
@@ -721,7 +877,7 @@ fn run_output_worker(
     activity: InputActivity,
     history: Option<History>,
     state: &Mutex<WorkerState>,
-    events: &mpsc::Sender<WorkerEvent>,
+    events: &WakingSender<WorkerEvent>,
 ) {
     let mut paster = Paster::new(activity);
     let mut last_transcript = None;
@@ -806,7 +962,7 @@ fn run_output_worker(
 fn run_processor_worker(
     jobs: &Mutex<Receiver<ProcessorJob>>,
     output: &SyncSender<OutputJob>,
-    events: &mpsc::Sender<WorkerEvent>,
+    events: &WakingSender<WorkerEvent>,
     transformations: &crate::personal_commands::TransformationClient,
 ) {
     loop {
@@ -816,11 +972,13 @@ fn run_processor_worker(
             .recv();
         let Ok(job) = job else { break };
         let mut processed =
-            process_job_text(&job, crate::dictation::config::dictation_profiles, || {
-                let _ = events.send(WorkerEvent::Stage {
-                    job_id: job.job_id,
-                    stage: DictationJobStage::Processing,
-                });
+            crate::dictation::cleanup::for_capture(job.remote_model.is_some(), || {
+                process_job_text(&job, crate::dictation::config::dictation_profiles, || {
+                    let _ = events.send(WorkerEvent::Stage {
+                        job_id: job.job_id,
+                        stage: DictationJobStage::Processing,
+                    });
+                })
             });
         processed.apply_transformations(
             transformations,
@@ -851,12 +1009,14 @@ fn run_processor_worker(
             .send(OutputJob::Completed {
                 ticket: job.ticket,
                 job_id: job.job_id,
+                remote_model: job.remote_model,
                 control: job.control,
                 target: job.target,
                 result: Box::new(Ok(CompletedTranscript {
                     text: processed.text,
                     nothing: processed.nothing,
                     raw: job.text,
+                    ocr_prompt: job.ocr_prompt,
                     application: job.context.application,
                     bundle_name: job.context.bundle_name,
                     return_to: job.return_to,
@@ -872,35 +1032,6 @@ fn run_processor_worker(
         }
     }
 }
-
-/// Select processing when the worker reaches the job; the stage precedes processing.
-fn process_job_text(
-    job: &ProcessorJob,
-    profiles: impl FnOnce() -> crate::dictation::processor::Profiles,
-    processing: impl FnOnce(),
-) -> crate::dictation::processor::Processed {
-    let profiles = profiles();
-    // A voice prompt can run a request even when the mode's own rewrite and
-    // transformations are off, so the HUD shows its stage too.
-    if profiles.processes(&job.context)
-        || profiles.voice_prompts(
-            &job.text,
-            &job.language,
-            &job.context,
-            crate::dictation::processor::Source::Dictation,
-        )
-    {
-        processing();
-    }
-    profiles.process_cancellable(
-        &job.text,
-        &job.language,
-        &job.context,
-        &AtomicBool::new(false),
-        crate::dictation::processor::Source::Dictation,
-    )
-}
-
 #[cfg(hex_capture)]
 mod words;
 #[cfg(hex_capture)]
@@ -908,126 +1039,6 @@ pub use words::transcribe_with_words;
 #[cfg(all(test, hex_capture))]
 use words::{WORD_CHUNK_SAMPLES, transcribe_in_chunks};
 
-/// Waits for each accepted job's transcript in submission order, then hands
-/// it to processing. The engine thread runs the inference itself.
-fn run_inference_worker(
-    jobs: Receiver<InferenceJob>,
-    processor_jobs: &SyncSender<ProcessorJob>,
-    output: &SyncSender<OutputJob>,
-    events: &mpsc::Sender<WorkerEvent>,
-) {
-    while let Ok(mut job) = jobs.recv() {
-        let _busy = DictationInference::begin();
-        let _ = events.send(WorkerEvent::Stage {
-            job_id: job.job_id,
-            stage: DictationJobStage::Transcribing,
-        });
-        let total_started = job.submitted_at;
-        let queue_ms = total_started.elapsed().as_millis();
-        let inference_started = Instant::now();
-        let audio_ms = job.audio_ms;
-        let result = job.transcript.wait().map(|transcribed| {
-            tracing::info!(
-                source = transcribed.source.label(),
-                finish_ms = transcribed.finish_ms,
-                audio_ms,
-                "transcribed dictation"
-            );
-            job.context.transcription_model = transcribed.model;
-            job.context.heard_language = transcribed.language;
-            let raw = transcribed.text;
-            // Labs › Stop phrase: the words that finished this capture never
-            // reach the text, and a capture that was only the phrase reads as
-            // empty.
-            let corrected = match crate::dictation::modes::output::prepare_transcript(
-                raw.clone(),
-                job.stop_phrase.as_deref(),
-                job.target,
-            ) {
-                crate::dictation::modes::output::PreparedTranscript::Ready(text) => text,
-                crate::dictation::modes::output::PreparedTranscript::StopPhraseOnly
-                | crate::dictation::modes::output::PreparedTranscript::Empty => String::new(),
-            };
-            tracing::debug!(
-                raw_transcript = raw,
-                corrected_transcript = corrected,
-                "prepared local transcript"
-            );
-            corrected
-        });
-        let timings = JobTimings {
-            total_started,
-            queue_ms,
-            audio_ms,
-            prepare_ms: job.prepare_ms,
-            inference_ms: inference_started.elapsed().as_millis(),
-            send_gate: job.send_gate,
-        };
-        let target = job.target;
-        match result {
-            Ok(text) if target.processes() && !text.trim().is_empty() => {
-                if processor_jobs
-                    .send(ProcessorJob {
-                        ticket: job.ticket,
-                        job_id: job.job_id,
-                        control: job.control,
-                        target,
-                        text,
-                        context: job.context,
-                        return_to: job.return_to,
-                        language: job.language,
-                        timings,
-                        recording: job.recording,
-                        paste_audio: job.paste_audio,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            result => {
-                let application = job.context.application;
-                let bundle_name = job.context.bundle_name;
-                let recording = job.recording;
-                let paste_audio = job.paste_audio;
-                let result = result.map(|text| CompletedTranscript {
-                    raw: text.clone(),
-                    text,
-                    nothing: false,
-                    application,
-                    bundle_name,
-                    return_to: job.return_to,
-                    timings,
-                    processing: None,
-                    recording,
-                    paste_audio,
-                });
-                if output
-                    .send(OutputJob::Completed {
-                        ticket: job.ticket,
-                        job_id: job.job_id,
-                        control: job.control,
-                        target,
-                        result: Box::new(result),
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        }
-    }
-}
-
-fn join_worker(worker: Option<thread::JoinHandle<()>>, name: &str) {
-    if let Some(worker) = worker
-        && worker.join().is_err()
-    {
-        tracing::error!(worker = name, "worker panicked during shutdown");
-    }
-}
-
-#[cfg(target_os = "macos")]
 pub(crate) fn prioritize_inference_thread() {
     // ggml worker pthreads start at default QoS instead of inheriting this
     // class; GGUF sessions use one decoder thread so decoding stays here.
@@ -1044,9 +1055,6 @@ pub(crate) fn prioritize_inference_thread() {
         tracing::warn!(status, "could not raise dictation inference worker QoS");
     }
 }
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn prioritize_inference_thread() {}
 
 static DICTATION_INFERENCE: AtomicUsize = AtomicUsize::new(0);
 
@@ -1105,70 +1113,8 @@ pub(crate) fn deprioritize_background_thread() {
     }
 }
 
-fn finish_output(
-    job: OutputJob,
-    paste: &mut impl FnMut(&str, PasteMode, Option<&[f32]>) -> Result<String>,
-    last_transcript: &mut Option<LastDictation>,
-    history: Option<&History>,
-    pending: &mut PendingSend,
-) -> WorkerEvent {
-    match job {
-        OutputJob::PreparePaste => unreachable!("paste preparation bypasses ordered output"),
-        OutputJob::Skipped { .. } => unreachable!("skipped sequences never reach finish_output"),
-        #[cfg(hex_capture)]
-        OutputJob::Recent { .. } => unreachable!("a recent paste uses its own insertion adapter"),
-        OutputJob::Completed {
-            ticket,
-            job_id,
-            control,
-            target,
-            result,
-        } => {
-            let result = *result;
-            let processing = result
-                .as_ref()
-                .ok()
-                .and_then(|result| result.processing.clone());
-            let result = result.and_then(|completed| {
-                output_history::deliver_completed(
-                    target,
-                    completed,
-                    paste,
-                    last_transcript,
-                    history,
-                    pending,
-                )
-            });
-            if target.is_print() {
-                control.answer_print(match &result {
-                    Ok(text) if text.trim().is_empty() => {
-                        crate::control::PrintedTranscript::NoSpeech
-                    }
-                    Ok(text) => crate::control::PrintedTranscript::Text(text.clone()),
-                    Err(error) => crate::control::PrintedTranscript::Failed(error.clone()),
-                });
-            }
-            ticket.settle();
-            WorkerEvent::Completed {
-                job_id,
-                target,
-                result,
-                processing,
-            }
-        }
-        OutputJob::Paste { ticket, kind } => {
-            let result = match kind {
-                PasteKind::LastTranscript => output_history::paste_last(
-                    last_transcript.as_ref(),
-                    history.and_then(History::recovered_output),
-                    &mut |text, mode| paste(text, mode, None),
-                ),
-            };
-            ticket.settle();
-            WorkerEvent::Pasted { kind, result }
-        }
-    }
-}
+mod finish_output;
+use finish_output::finish_output;
 
 mod output_history;
 #[cfg(test)]
@@ -1202,14 +1148,19 @@ impl Parakeet {
         Ok(parakeet)
     }
 
-    /// Streams decode like offline runs, at segment timestamps: only the text
-    /// of a stream is used.
+    /// Streams decode like untimed offline runs, at segment timestamps: only
+    /// the text of a stream is used.
     fn stream_run_options(&self) -> RunOptions {
+        self.text_run_options()
+    }
+
+    /// [`Self::options`] for a run whose caller keeps only the text and the
+    /// detected language. Word timings cost a model such as Cohere Transcribe
+    /// 2 an extra alignment pass that such a run throws away (#4018); timed
+    /// runs keep [`Self::options`] unchanged.
+    fn text_run_options(&self) -> RunOptions {
         RunOptions {
-            timestamps: match self.options.timestamps {
-                TimestampKind::Word | TimestampKind::Token => TimestampKind::Segment,
-                timestamps => timestamps,
-            },
+            timestamps: text_timestamps(self.options.timestamps),
             ..self.options.clone()
         }
     }
@@ -1349,7 +1300,8 @@ impl Parakeet {
     /// them out, and the next run pays to bring them back. A prewarm pays that
     /// before the audio arrives, and is skipped right after another run.
     pub(crate) fn prewarm(&mut self) -> Result<()> {
-        if self.session.ran_recently() {
+        // Apple silicon has no discrete GPU to power down between runs.
+        if self.session.ran_recently(false) {
             return Ok(());
         }
         let started = Instant::now();
@@ -1412,7 +1364,7 @@ impl Parakeet {
         samples: &[f32],
     ) -> Result<crate::transcription::Heard> {
         self.session
-            .transcribe_chunked(samples, &self.options, self.max_audio_samples)
+            .transcribe_chunked(samples, &self.text_run_options(), self.max_audio_samples)
     }
 
     /// [`Self::transcribe`] with the model's own segment and word times,
@@ -1456,6 +1408,15 @@ impl Parakeet {
     }
 }
 
+/// The timestamps a text-only run asks for: segments instead of word or
+/// token timings, which only a timed caller reads.
+fn text_timestamps(timestamps: TimestampKind) -> TimestampKind {
+    match timestamps {
+        TimestampKind::Word | TimestampKind::Token => TimestampKind::Segment,
+        timestamps => timestamps,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -1466,10 +1427,120 @@ mod tests {
 
     use crate::dictation::resample_for_parakeet;
 
+    #[test]
+    fn text_only_runs_skip_word_alignment() {
+        for (asked, text_only) in [
+            (TimestampKind::Word, TimestampKind::Segment),
+            (TimestampKind::Token, TimestampKind::Segment),
+            (TimestampKind::Segment, TimestampKind::Segment),
+            (TimestampKind::Auto, TimestampKind::Auto),
+            (TimestampKind::None, TimestampKind::None),
+        ] {
+            assert!(text_timestamps(asked) == text_only);
+        }
+    }
+
+    #[test]
+    fn a_service_clip_never_takes_the_hotkey_pin() {
+        let (event_sender, events) = mpsc::channel();
+        let event_sender = WakingSender::new(event_sender, ListenerWake::default());
+        let worker = DictationWorker {
+            engine: None,
+            inference_jobs: None,
+            output_jobs: None,
+            events,
+            event_sender,
+            state: Arc::new(Mutex::new(WorkerState {
+                remote: Some(crate::transcription::remote::RemoteCapture::fixture()),
+                ..Default::default()
+            })),
+            inference_worker: None,
+            processor_workers: Vec::new(),
+            output_worker: None,
+            remote_worker: Arc::new(Mutex::new(RemoteOwner::default())),
+        };
+
+        // The service path supplies its own pin and never reads the slot.
+        assert!(
+            worker
+                .transcribe_service(
+                    DictationClip::for_test(vec![0.25; 1_600]),
+                    Some(crate::transcription::remote::RemoteCapture::fixture()),
+                )
+                .is_err()
+        );
+        assert!(
+            worker.state.lock().unwrap().remote.is_some(),
+            "a service clip leaves the hotkey capture's pin alone"
+        );
+
+        // A hotkey capture takes its own pin for its one submit.
+        assert!(
+            worker
+                .transcribe(
+                    DictationClip::for_test(vec![0.25; 1_600]),
+                    TranscriptionTarget::Paste,
+                    ContextSnapshot::default(),
+                    None,
+                )
+                .is_err()
+        );
+        assert!(
+            worker.state.lock().unwrap().remote.is_none(),
+            "a hotkey clip takes its pin"
+        );
+    }
+
+    #[test]
+    fn submitting_takes_hotkey_ocr_without_relocking_state_and_skips_service() {
+        let (engine, _commands) = TranscriptionEngine::for_test();
+        let (inference_jobs, _inference_rx) = mpsc::sync_channel(2);
+        let (output_jobs, _output_rx) = mpsc::sync_channel(2);
+        let (event_sender, events) = mpsc::channel();
+        let event_sender = WakingSender::new(event_sender, ListenerWake::default());
+        let worker = DictationWorker {
+            engine: Some(Arc::new(engine)),
+            inference_jobs: Some(inference_jobs),
+            output_jobs: Some(output_jobs),
+            events,
+            event_sender,
+            state: Arc::new(Mutex::new(WorkerState::default())),
+            inference_worker: None,
+            processor_workers: Vec::new(),
+            output_worker: None,
+            remote_worker: Arc::new(Mutex::new(RemoteOwner::default())),
+        };
+
+        worker.begin_hotkey(None, crate::dictation::ocr_capture::OcrCapture::default());
+        assert!(worker.state.lock().unwrap().ocr.is_some());
+
+        worker
+            .transcribe_service(DictationClip::for_test(vec![0.25; 1_600]), None)
+            .expect("service submit must not deadlock");
+        assert!(
+            worker.state.lock().unwrap().ocr.is_some(),
+            "service clip must leave the hotkey OCR pin alone"
+        );
+
+        worker
+            .transcribe(
+                DictationClip::for_test(vec![0.25; 1_600]),
+                TranscriptionTarget::Paste,
+                ContextSnapshot::default(),
+                None,
+            )
+            .expect("hotkey submit must not deadlock while taking OCR pin");
+        assert!(
+            worker.state.lock().unwrap().ocr.is_none(),
+            "hotkey clip takes its OCR pin"
+        );
+    }
+
     fn processing_job(target: TranscriptionTarget) -> ProcessorJob {
         ProcessorJob {
             ticket: OutputTicket::for_test(0),
             job_id: DictationJobId(0),
+            remote_model: None,
             control: Arc::new(JobControl::default()),
             target,
             text: "raw instruction".into(),
@@ -1486,6 +1557,7 @@ mod tests {
             },
             recording: None,
             paste_audio: None,
+            ocr_prompt: None,
         }
     }
 
@@ -1597,6 +1669,7 @@ mod tests {
                     raw: "yep".into(),
                     text: text.into(),
                     nothing: false,
+                    ocr_prompt: None,
                     application: Some(app.into()),
                     bundle_name: None,
                     return_to: None,
@@ -1618,6 +1691,7 @@ mod tests {
                 OutputJob::Completed {
                     ticket: OutputTicket::for_test(1),
                     job_id: DictationJobId(1),
+                    remote_model: None,
                     control: Arc::new(JobControl::default()),
                     target: TranscriptionTarget::Paste,
                     result: Box::new(result),
@@ -1664,11 +1738,13 @@ mod tests {
             OutputJob::Completed {
                 ticket: OutputTicket::for_test(1),
                 job_id: DictationJobId(1),
+                remote_model: None,
                 control: Arc::new(JobControl::default()),
                 target: TranscriptionTarget::Paste,
                 result: Box::new(Ok(CompletedTranscript {
                     text: text.into(),
                     nothing: false,
+                    ocr_prompt: None,
                     raw: text.into(),
                     application: None,
                     bundle_name: None,
@@ -1700,6 +1776,78 @@ mod tests {
             last_transcript.as_ref().map(LastDictation::text),
             Some(text)
         );
+    }
+
+    #[test]
+    fn translation_answers_private_sink_once_for_raw_trimmed_silent_and_failed_text() {
+        let crate::dictation::modes::output::PreparedTranscript::Ready(text) =
+            crate::dictation::modes::output::prepare_transcript(
+                "  raw words  \n".into(),
+                None,
+                TranscriptionTarget::Translate,
+            )
+        else {
+            panic!("translation was not ready");
+        };
+        let completed = |text: &str| CompletedTranscript {
+            raw: text.into(),
+            text: text.into(),
+            nothing: false,
+            ocr_prompt: None,
+            application: None,
+            bundle_name: None,
+            return_to: None,
+            timings: processing_job(TranscriptionTarget::Translate).timings,
+            processing: None,
+            recording: None,
+            paste_audio: None,
+        };
+        let cases = [
+            (
+                Ok(completed(&text)),
+                crate::control::PrintedTranscript::Text("raw words".into()),
+            ),
+            (
+                Ok(completed("")),
+                crate::control::PrintedTranscript::NoSpeech,
+            ),
+            (
+                Err("transcription failed".into()),
+                crate::control::PrintedTranscript::Failed("transcription failed".into()),
+            ),
+        ];
+        for (result, expected) in cases {
+            let (reply, printed) = crate::control::PrintReply::channel();
+            let control = Arc::new(JobControl {
+                print: Mutex::new(Some(reply)),
+            });
+            let mut last = Some(LastDictation::new("older".into(), false));
+            let event = finish_output(
+                OutputJob::Completed {
+                    ticket: OutputTicket::for_test(1),
+                    job_id: DictationJobId(1),
+                    remote_model: None,
+                    control,
+                    target: TranscriptionTarget::Translate,
+                    result: Box::new(result),
+                },
+                &mut |text, _, _| panic!("translation pasted {text}"),
+                &mut last,
+                None,
+                &mut PendingSend::default(),
+            );
+            assert!(matches!(
+                event,
+                WorkerEvent::Completed {
+                    target: TranscriptionTarget::Translate,
+                    ..
+                }
+            ));
+            assert_eq!(printed.try_recv(), Ok(expected));
+            assert!(printed.try_recv().is_err());
+            assert_eq!(last.as_ref().map(LastDictation::text), Some("older"));
+        }
+        assert!(!TranscriptionTarget::Translate.may_retain_audio());
     }
 
     #[test]
@@ -1760,11 +1908,13 @@ mod tests {
                 OutputJob::Completed {
                     ticket: OutputTicket::for_test(1),
                     job_id: DictationJobId(1),
+                    remote_model: None,
                     control: Arc::new(JobControl::default()),
                     target,
                     result: Box::new(Ok(CompletedTranscript {
                         text: text.into(),
                         nothing: false,
+                        ocr_prompt: None,
                         raw: text.into(),
                         application: Some("Call".into()),
                         bundle_name: None,
@@ -1837,6 +1987,7 @@ mod tests {
             let mut completed = CompletedTranscript {
                 text: "a long message".into(),
                 nothing: false,
+                ocr_prompt: None,
                 raw: "a long message".into(),
                 application: None,
                 bundle_name: None,
@@ -1895,6 +2046,7 @@ mod tests {
     fn ordered_waiting_outputs_remain_bounded_after_channel_drain() {
         let (output_sender, output_receiver) = mpsc::sync_channel(1);
         let (event_sender, events) = mpsc::channel();
+        let event_sender = WakingSender::new(event_sender, ListenerWake::default());
         let worker = DictationWorker {
             engine: None,
             inference_jobs: None,
@@ -1908,10 +2060,13 @@ mod tests {
                 skipped: BTreeSet::new(),
                 return_to: None,
                 started_by_shortcut: false,
+                remote: None,
+                ocr: None,
             })),
             inference_worker: None,
             processor_workers: Vec::new(),
             output_worker: None,
+            remote_worker: Arc::new(Mutex::new(RemoteOwner::default())),
         };
         let mut ordered = OrderedOutputs::default();
         // Paste Last itself now names a live front app to paste into (#3737),

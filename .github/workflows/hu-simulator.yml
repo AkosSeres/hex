@@ -1,7 +1,7 @@
 name: HU simulator benchmark
 on:
   push:
-    branches: [work/hu-statistical]
+    branches: [work/hu-statistical, integration/hu-upstream-dec24]
 permissions:
   contents: read
 jobs:

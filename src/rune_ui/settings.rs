@@ -222,13 +222,7 @@ pub(super) fn modifier_only_hint(peak: HotkeyModifiers) -> &'static str {
 /// Plain ⌫ (or Delete) turns a shortcut that can be off off.
 fn record(ui: &mut Ui, target: ShortcutTarget, binding: Result<HotkeyBinding, &'static str>) {
     if can_turn_off(target) && binding.as_ref().is_ok_and(HotkeyBinding::is_bare_erase) {
-        cancel_capture(ui);
-        if ui.update(|settings| turn_off(settings, target)) {
-            ui.capture = Capture::Saved {
-                target,
-                until: None,
-            };
-        }
+        erase(ui, target);
         return;
     }
     let message = match binding.and_then(|binding| {
@@ -423,6 +417,18 @@ pub(super) fn set_binding(
 /// recording one turns it off.
 pub(super) fn can_turn_off(target: ShortcutTarget) -> bool {
     super::shortcut_rule::slot_of(target).can_turn_off()
+}
+
+/// Stops recording and turns `target` off, as plain ⌫ in its recorder
+/// does, or a press on the recorder's ⌫ key (Labs › New settings window).
+pub(super) fn erase(ui: &mut Ui, target: ShortcutTarget) {
+    cancel_capture(ui);
+    if ui.update(|settings| turn_off(settings, target)) {
+        ui.capture = Capture::Saved {
+            target,
+            until: None,
+        };
+    }
 }
 
 /// Turns off a shortcut [`can_turn_off`] allows; others keep their binding.
@@ -621,8 +627,16 @@ pub(super) fn listener_card(ui: &Ui, p: Paint) -> (String, El) {
         }) => trigger.clone(),
         _ => ui.settings.dictation_hotkey.keycaps().join("+"),
     };
-    let no_model = super::general::missing_model(ui).is_some();
+    let remote = crate::app_settings::remote_transcription_enabled(&ui.settings);
+    let remote_hint = if remote {
+        let r = super::picker::remote::readiness(ui);
+        (!r.is_ready()).then(|| tr(r.summary()).to_owned())
+    } else {
+        None
+    };
+    let no_model = !remote && super::general::missing_model(ui).is_some();
     let hint = match (running, ui.settings.shortcut_mode) {
+        _ if remote_hint.is_some() => remote_hint.unwrap_or_default(),
         _ if no_model => tr("Hex can't dictate until a speech model is installed").to_string(),
         _ if !ui.records_shortcuts() => {
             tr("Ready anywhere · Use your desktop's shortcuts to dictate").to_string()
@@ -987,7 +1001,7 @@ pub(super) enum Prompt {
     Saving,
 }
 
-const RECORDER_HEIGHT: f32 = 28.0;
+pub(super) const RECORDER_HEIGHT: f32 = 28.0;
 /// Between the recorder's edge and a keycap at that edge.
 const RECORDER_CAP_INSET: f32 = 3.0;
 /// How far held keys that overflow the recorder fade out, and the room
@@ -1022,6 +1036,8 @@ pub(super) fn hotkey_key(target: ShortcutTarget) -> &'static str {
         ShortcutTarget::CaptureReplay => "capture-replay-hotkey",
         ShortcutTarget::SecondDictation => "second-dictation-hotkey",
         ShortcutTarget::ModelSwitch => "model-switch-hotkey",
+        #[cfg(target_os = "macos")]
+        ShortcutTarget::Translate => "translate-hotkey",
         ShortcutTarget::Meeting => "meeting-hotkey",
         // Settings keeps at most four rows, so every one has its own key.
         #[cfg(target_os = "macos")]
@@ -1032,7 +1048,17 @@ pub(super) fn hotkey_key(target: ShortcutTarget) -> &'static str {
         #[cfg(target_os = "macos")]
         ShortcutTarget::Screenshot => "screenshot-hotkey",
         #[cfg(target_os = "macos")]
+        ShortcutTarget::ScreenshotArea => "screenshot-area-hotkey",
+        #[cfg(target_os = "macos")]
+        ShortcutTarget::ScreenshotWindow => "screenshot-window-hotkey",
+        #[cfg(target_os = "macos")]
+        ShortcutTarget::ScreenshotScreen => "screenshot-screen-hotkey",
+        #[cfg(target_os = "macos")]
+        ShortcutTarget::ScreenshotHistory => "screenshot-history-hotkey",
+        #[cfg(any(target_os = "macos", hex_capture))]
         ShortcutTarget::ScreenshotRecord => "screenshot-record-hotkey",
+        #[cfg(target_os = "macos")]
+        ShortcutTarget::ScreenshotText => "screenshot-text-hotkey",
     }
 }
 
@@ -1073,7 +1099,19 @@ pub(super) fn face_label(face: Face) -> &'static str {
 
 /// One face of the recorder at its full height. Only the shown face
 /// (`live`) pulses.
-pub(super) fn recorder_face(p: Paint, face: Face, live: bool) -> El {
+pub(super) fn recorder_face(
+    p: Paint,
+    face: Face,
+    live: bool,
+    erasable: Option<ShortcutTarget>,
+) -> El {
+    // Labs › New settings window: keys in the other theme, as a saved
+    // shortcut's are.
+    let keys = if p.rows_v2 {
+        super::controls::key_paint(p)
+    } else {
+        p
+    };
     let label_style = p.k.ty.ui_medium.lh(16.0);
     let label = |key: &str, copy: &str, color| text(copy).key(key).font(label_style).color(color);
     let face_row = |key: &str| row().key(key).h(RECORDER_HEIGHT).gap(8.0).center_y();
@@ -1123,7 +1161,7 @@ pub(super) fn recorder_face(p: Paint, face: Face, live: bool) -> El {
                             .clip_fade_x_edges(0.0, HELD_FADE)
                             .child(row().key("keys").gap(KEY_GAP).children(
                                 held.iter().enumerate().map(|(index, cap)| {
-                                    keycap(p, index, cap, KeySize::Small, true)
+                                    keycap(keys, index, cap, KeySize::Small, true)
                                 }),
                             ))
                             .child(label("ellipsis", "…", p.muted()))
@@ -1138,11 +1176,22 @@ pub(super) fn recorder_face(p: Paint, face: Face, live: bool) -> El {
             if prompt == Prompt::Saving {
                 return face;
             }
-            face.child(spacer()).child(
-                keycap(p, 0, ESCAPE_KEYCAP, KeySize::Small, false)
-                    .key("escape")
-                    .label(tr("Esc to cancel")),
-            )
+            // A shortcut that can be off offers its ⌫ as a key to press,
+            // so no hint under the row's title has to say so.
+            let erase_key = erasable.map(|target| {
+                keycap(keys, 1, ERASE_KEYCAP, KeySize::Small, false)
+                    .key("erase")
+                    .role("button")
+                    .label(tr("Turn off shortcut"))
+                    .on_press(move |ui: &mut Ui| erase(ui, target))
+            });
+            face.child(spacer())
+                .children(erase_key.map(|key| key.mr(KEY_GAP)))
+                .child(
+                    keycap(keys, 0, ESCAPE_KEYCAP, KeySize::Small, false)
+                        .key("escape")
+                        .label(tr("Esc to cancel")),
+                )
         }
     }
 }
@@ -1152,6 +1201,13 @@ const ESCAPE_KEYCAP: &str = if cfg!(target_os = "macos") {
     "esc"
 } else {
     "Esc"
+};
+
+/// The Backspace key's legend, as the keyboard prints it.
+const ERASE_KEYCAP: &str = if cfg!(target_os = "macos") {
+    "⌫"
+} else {
+    "Backspace"
 };
 
 /// The keys held while recording, each with its side, so an extra key or

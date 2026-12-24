@@ -86,8 +86,8 @@ let
       hash = "sha256-MJJiug3LfbKsuHcL2+LJk95+j5kk/MWzb5ihdBlHLmE=";
     };
     "rune-0.0.1" = {
-      rev = "21b8b993dd96148fcda3d74081eb30c9cf01a5e6";
-      hash = "sha256-yQAW/R1XbBGGyJvkNrRzG72p87xoIQFzODiI44wGz30=";
+      rev = "e63ebe867d439027cacc81372c9931802c8ef512";
+      hash = "sha256-FYfNc7B1JPNjSvM4Ars/Hkoz1ysXtpIydR6kRg/oCEE=";
     };
     "transcribe-cpp-sys-0.6.0" = {
       rev = "e5570b1e4584eacfb075d245366dc22a940e0f6e";
@@ -118,14 +118,16 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../resources
       ../assets
       ../packaging
-      # The Annotate skill the CLI reads into its instructions.
+      # The skills Hex embeds: hex-annotate, which the CLI reads into its
+      # instructions, and the general hex skill (skills/hex/SKILL.md), which
+      # src/agent_install.rs installs.
       ../skills
       # The iOS cleaner's instructions and Core ML loader, compared by tests.
       ../ios/HEXMobile/TranscriptCleanup.swift
       ../ios/HEXMobile/CleanupV3/CleanupV3Engine.swift
       # The Labs registry's published copy: a Rust test compares it to the registry.
       ../site/src/labs.json
-      # The general Hex agent skill embedded by src/agent_install.rs.
+      # The site's copy of skills/hex/SKILL.md, compared by a Rust test.
       ../site/public/skill.md
       # Third-party model and component notices: verified by Rust tests and shipped with the package.
       ../THIRD_PARTY_NOTICES.md

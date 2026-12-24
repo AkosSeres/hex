@@ -209,7 +209,7 @@ pub(super) fn preview(mode: &DictationMode, input: &str) -> String {
 pub(super) fn pane(ui: &Ui, p: Paint, reduced: bool, layer: &mut Vec<El>) -> El {
     ui.output.reduced.set(reduced);
     let processing = &ui.settings.dictation_processing;
-    let mut content = page("output-content")
+    let mut content = page(p, "output-content")
         .children(trust_card(ui, p))
         .child(agent_card(ui, p, reduced));
     // Labs › Dictation style writes every dictation after the corrections
@@ -232,7 +232,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, reduced: bool, layer: &mut Vec<El>) -> El 
     if ui.records_shortcuts() {
         content = content.child(without_processing(ui, p));
     }
-    super::scroll_body(p.k, "output-scroll", content)
+    super::settings_body(p, "output-scroll", content)
 }
 
 /// The pane's one action: the agent writes the steps, so this card is how
@@ -585,7 +585,8 @@ fn try_row(ui: &Ui, p: Paint, mode: &DictationMode) -> El {
     if mode.post_processing.enabled
         || mode.transformations.iter().any(|id| builtin(id).is_none())
         || !mode.vocabulary.is_empty()
-        || ui.settings.clean_up_what_i_say
+        || (ui.settings.clean_up_what_i_say
+            && !crate::app_settings::remote_transcription_enabled(&ui.settings))
     {
         preview = preview.child(
             text(tr(

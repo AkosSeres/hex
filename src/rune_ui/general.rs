@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use rune::{Color, El, Tx, col, el, row, text};
-use rune_kit::{Placement, Select, SelectAppearance};
+use rune_kit::Placement;
 
 #[cfg(target_os = "macos")]
 use super::controls::icon_button;
@@ -31,6 +31,8 @@ pub(in crate::rune_ui) mod chinese;
 mod model_switch;
 pub(in crate::rune_ui) mod my_languages;
 mod page;
+mod page_v2;
+mod select;
 mod shortcuts;
 
 /// Labs › More dictation shortcuts (macOS): General's extra shortcut rows.
@@ -38,13 +40,31 @@ mod shortcuts;
 mod extra_shortcuts;
 
 pub(super) use self::page::{pane, shows_keep_audio};
+pub(super) use self::page_v2::{rows_v2, search_copy, search_group, v2_copy};
+pub(super) use self::select::{quiet_select, quiet_select_sized, quiet_select_width};
 pub(super) use self::shortcuts::shortcut_rows;
 
 // ---------------------------------------------------------------------------
 // The basics
 
 fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
+    card(p, "basics", basics_rows(ui, p, layer))
+}
+
+/// The basics card's rows, which Labs › New settings window spreads over its
+/// groups.
+fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     use super::platform_settings::{SIDES, picked_side, side_binding};
+    let remote_available = crate::app_settings::remote_dictation_available(&ui.settings);
+    let remote_enabled = crate::app_settings::remote_transcription_enabled(&ui.settings);
+    let local_note = |missing: bool| {
+        let used = super::picker::remote::local_usage_summary(ui);
+        if missing {
+            format!("{} · {}", tr("Not installed"), used)
+        } else {
+            used.to_owned()
+        }
+    };
     let model = transcription_models::definition(ui.settings.transcription.model);
     let mut rows = Vec::<CardRow>::new();
     if ui.records_shortcuts() {
@@ -163,11 +183,13 @@ fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         _ => None,
     };
     let (description, control) = match (missing_model(ui), checking) {
-        (Some(_), Some(label)) => (Some((label.to_string(), p.muted())), picker_button),
+        (Some(_), Some(label)) if !remote_enabled => {
+            (Some((label.to_string(), p.muted())), picker_button)
+        }
         // Hex can't listen without the selected model: say so, with the
         // download's progress, or Download and Add model file… when none
         // runs, as after Continue without a model (#894).
-        (Some(progress), _) => {
+        (Some(progress), _) if !remote_enabled => {
             let description = match (
                 progress.downloading,
                 super::model_import::download_failure(ui),
@@ -211,6 +233,11 @@ fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
             };
             (Some(description), controls.child(picker_button))
         }
+        (Some(_), _) => (Some((local_note(true), p.muted())), picker_button),
+        (None, _) if remote_available => (
+            s::transcription_status(ui, p).or_else(|| Some((local_note(false), p.muted()))),
+            picker_button,
+        ),
         (None, _) => (s::transcription_status(ui, p), picker_button),
     };
 
@@ -225,7 +252,10 @@ fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         )
         .into(),
     );
-    card(p, "basics", rows)
+    if remote_available {
+        rows.push(super::picker::remote::general_row(ui, p).into());
+    }
+    rows
 }
 
 /// The selected speech model's download, while it is not installed, so
@@ -276,6 +306,9 @@ fn configure_shortcuts_row(ui: &Ui, p: Paint) -> Option<El> {
 
 /// State the active microphone policy alongside the device.
 fn microphone_release_row(ui: &Ui, p: Paint) -> CardRow {
+    if rows_v2(ui) {
+        return page_v2::keep_mic_ready_row(ui, p);
+    }
     let release = ui.settings.release_microphone_while_idle;
     let description = if !release {
         tr("The mic stays ready so dictation starts instantly. Your system shows it in use.")
@@ -369,7 +402,7 @@ fn language_row(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
         p,
         "transcription-language",
         &LANGUAGES,
-        tr("Language"),
+        v2_copy(rows_v2(ui), tr("Dictation language"), tr("Language")),
         fallback.as_deref(),
         control,
     )
@@ -515,7 +548,7 @@ fn mic_value(ui: &Ui, p: Paint, microphone: &str, detail: Option<&str>, layer: &
         }
         menu = menu.item(item.on_select(move |ui: &mut Ui| (choice.choose)(ui)));
     }
-    menu.build(p.k, layer).mr(-9.0)
+    menu.build(p.k, layer).mr(-super::METRICS.value_bleed)
 }
 
 /// How often the microphone row follows the level while audio arrives.
@@ -709,7 +742,7 @@ fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
         p,
         "launch-at-login",
         &POWER,
-        tr("Launch at login"),
+        v2_copy(rows_v2(ui), tr("Open Hex at login"), tr("Launch at login")),
         None,
         control,
     );
@@ -732,15 +765,19 @@ fn launch_at_login_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
 /// Vocabulary and per-language recognition.
 fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
+    let v2 = rows_v2(ui);
     let mut rows = Vec::<CardRow>::new();
     let vocabulary_note = super::vocabulary::unused_note(ui);
+    let vocabulary_note = vocabulary_note
+        .as_deref()
+        .or(v2.then(|| tr("Names and terms Hex should spell your way")));
     rows.push(
         icon_row(
             p,
             "vocabulary",
             &BOOK,
             tr("Vocabulary"),
-            vocabulary_note.as_deref(),
+            vocabulary_note,
             value_button(
                 p,
                 "vocabulary-control",
@@ -779,8 +816,12 @@ fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
                 p,
                 "screen-vocabulary",
                 &PANEL,
-                tr("Words on screen"),
-                tr("Names in the window you're dictating into help Hex spell them. Never saved"),
+                v2_copy(v2, tr("Use names on screen"), tr("Words on screen")),
+                v2_copy(
+                    v2,
+                    tr("Spells names from the window you're dictating into. Never saved"),
+                    tr("Names in the window you're dictating into help Hex spell them. Never saved"),
+                ),
                 settings.screen_vocabulary,
                 |ui: &mut Ui| {
                     let enabled = !ui.settings.screen_vocabulary;
@@ -796,8 +837,12 @@ fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
                 p,
                 "learn-from-corrections",
                 &PEN,
-                tr("Learn from corrections"),
-                tr("When you fix a name in text Hex just pasted, Hex adds the corrected spelling to Vocabulary"),
+                v2_copy(v2, tr("Learn from your fixes"), tr("Learn from corrections")),
+                v2_copy(
+                    v2,
+                    tr("When you correct a pasted word, Hex adds it to Vocabulary"),
+                    tr("When you fix a name in text Hex just pasted, Hex adds the corrected spelling to Vocabulary"),
+                ),
                 settings.learn_from_corrections,
                 |ui: &mut Ui| {
                     let enabled = !ui.settings.learn_from_corrections;
@@ -811,6 +856,10 @@ fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if ui.platform.caps.os != super::platform::Os::Macos {
         rows.push(speech_engine_row(ui, p, layer));
+    }
+    if v2 {
+        rows.push(page_v2::indicator_row(ui, p, layer));
+        return rows;
     }
     rows.push(pick_row(
         ui,
@@ -842,6 +891,7 @@ fn dictation(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
 /// The input device and what happens to other audio during dictation.
 fn audio(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
+    let v2 = rows_v2(ui);
     let mut rows = microphone_rows(ui, p, layer);
     rows.push(microphone_release_row(ui, p));
     rows.push(
@@ -849,12 +899,17 @@ fn audio(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
             p,
             "avoid-bluetooth-microphone",
             &BLUETOOTH,
-            if ui.platform.caps.os == super::platform::Os::Macos {
-                tr("Use the Mac's microphone instead of Bluetooth")
-            } else {
-                tr("Use another microphone instead of Bluetooth")
+            match (v2, ui.platform.caps.os == super::platform::Os::Macos) {
+                (true, true) => tr("Prefer the Mac's mic over AirPods"),
+                (true, false) => tr("Prefer another mic over Bluetooth"),
+                (false, true) => tr("Use the Mac's microphone instead of Bluetooth"),
+                (false, false) => tr("Use another microphone instead of Bluetooth"),
             },
-            tr("Keeps AirPods and other headsets out of call-quality audio"),
+            v2_copy(
+                v2,
+                tr("Bluetooth headsets sound worse while their mic is on"),
+                tr("Keeps AirPods and other headsets out of call-quality audio"),
+            ),
             ui.settings.avoid_bluetooth_microphone,
             |ui: &mut Ui| {
                 let enabled = !ui.settings.avoid_bluetooth_microphone;
@@ -869,7 +924,7 @@ fn audio(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
         p,
         "while-dictating",
         &MUTE,
-        tr("While dictating"),
+        v2_copy(v2, tr("Other audio while dictating"), tr("While dictating")),
         behaviors
             .iter()
             .map(|behavior| tr(behavior.label()))
@@ -976,6 +1031,7 @@ fn clipboard_note_shown(ui: &Ui) -> bool {
 /// interface language, and the update channel.
 pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     let settings = &ui.settings;
+    let v2 = rows_v2(ui);
     let mut rows = launch_at_login_rows(ui, p);
     if ui.platform.caps.listener_control {
         rows.push(
@@ -1000,8 +1056,8 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
                 p,
                 "dock-icon",
                 &DOCK,
-                tr("Show Dock icon"),
-                None,
+                v2_copy(v2, tr("Show in Dock"), tr("Show Dock icon")),
+                v2.then(|| tr("Hex always stays in the menu bar")),
                 settings.show_dock_icon,
                 |ui: &mut Ui| {
                     let show = !ui.settings.show_dock_icon;
@@ -1028,8 +1084,8 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
             p,
             "sound-set",
             &VOLUME,
-            tr("Sounds"),
-            None,
+            v2_copy(v2, tr("Dictation sounds"), tr("Sounds")),
+            v2.then(|| tr("Play when dictation starts and stops")),
             value_button(
                 p,
                 "sound-set-control",
@@ -1047,7 +1103,7 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
         p,
         "interface-language",
         &GLOBE,
-        tr("Interface language"),
+        v2_copy(v2, tr("App language"), tr("Interface language")),
         languages.iter().map(|(_, name)| tr(name)).collect(),
         languages
             .iter()
@@ -1061,7 +1117,9 @@ pub(super) fn application(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow
         },
         layer,
     ));
-    if s::updates_itself(ui) {
+    if s::updates_itself(ui) && v2 {
+        rows.push(page_v2::dev_builds_row(ui, p));
+    } else if s::updates_itself(ui) {
         let shown = settings
             .updates
             .channel
@@ -1112,6 +1170,9 @@ pub(super) fn side_row(
     layer: &mut Vec<El>,
 ) -> CardRow {
     use super::platform_settings::SIDES;
+    if rows_v2(ui) {
+        return page_v2::side_row(ui, p, key, side, pick, layer);
+    }
     pick_row(
         ui,
         p,
@@ -1166,8 +1227,8 @@ pub(super) fn disclosure_link(
         .expanded(open)
         .min_h(super::METRICS.row_h_compact)
         .px(8.0)
-        // The label, not its hover fill, starts on the page's edge.
-        .ml(-8.0)
+        // Bleed the fill past the heading, keeping the words above the rows.
+        .ml(tune!(p, heading_pad, super::METRICS.row_px) - 8.0)
         .gap(4.0)
         .center_y()
         .self_start()
@@ -1180,8 +1241,8 @@ pub(super) fn disclosure_link(
         .child(
             text(label)
                 .key("title")
-                .font(p.strong())
-                .color(c.text_muted),
+                .font(tune!(p, heading_font, heading_type, p.strong()))
+                .color(tune!(p, heading_ink, heading_color, c.text_muted)),
         )
         .child(
             // The chevrons Labs' groups fold with.
@@ -1341,49 +1402,6 @@ pub(super) fn pick_select(
         layer,
     )
 }
-
-/// [`pick_select`] for rows made at run time, opened as `menu`. Labels are
-/// owned so a card can build them from its own choices.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn quiet_select(
-    ui: &Ui,
-    p: Paint,
-    menu: Menu,
-    key: String,
-    name: &str,
-    labels: Vec<String>,
-    selected: usize,
-    pick: impl Fn(&mut Ui, usize) + 'static,
-    layer: &mut Vec<El>,
-) -> El {
-    let choices = labels.clone();
-    let pick = std::rc::Rc::new(pick);
-    let current = labels.get(selected).cloned().unwrap_or_default();
-    let open = ui.open == Some(menu);
-    Select::new(key.clone(), &labels)
-        .appearance(SelectAppearance::Inline)
-        .current(labels.get(selected).map(String::as_str))
-        .open(open)
-        .placement(Placement::BottomEnd)
-        .on_close(|ui: &mut Ui| ui.open = None)
-        .on_choose(move |ui: &mut Ui, value: &str, _: &mut rune::Tx| {
-            ui.open = None;
-            if let Some(index) = choices.iter().position(|label| label == value) {
-                pick(ui, index);
-            }
-        })
-        .build(p.k, layer)
-        .on_press(super::controls::revealing_press(
-            open,
-            format!("{key}-content"),
-            Some(format!("option{selected}")),
-            move |ui: &mut Ui| s::toggle_menu(ui, menu),
-        ))
-        .label(name)
-        .a11y_value(current)
-        .mr(-8.0)
-}
-
 /// The inset of an unbound shortcut's "Off" inside its button.
 const OFF_PX: f32 = 8.0;
 
@@ -1399,26 +1417,27 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
     let unbound =
         matches!(face, Face::Shortcut { .. }) && s::binding(&ui.settings, target).is_none();
     let content = match face {
-        Face::Listening(_) => s::recorder_face(p, face, true).key("face"),
+        Face::Listening(_) => {
+            let erasable = (p.rows_v2 && s::can_turn_off(target)).then_some(target);
+            s::recorder_face(p, face, true, erasable).key("face")
+        }
         Face::Shortcut { saved } => {
             let keys = match s::binding(&ui.settings, target) {
                 Some(binding) => {
                     let caps = s::shortcut_caps(binding, false);
-                    key_tray(
-                        p,
-                        "keys",
-                        KeySize::Small,
-                        caps.iter()
-                            .enumerate()
-                            .map(|(index, cap)| keycap(p, index, cap, KeySize::Small, false)),
-                    )
+                    page_v2::shortcut_keys(p, &caps)
                 }
-                None => row().key("off").h(24.0).px(OFF_PX).center().child(
-                    text(tr("Off"))
-                        .key("label")
-                        .font(value_font(p))
-                        .color(p.faint()),
-                ),
+                None => row()
+                    .key("off")
+                    .h(s::RECORDER_HEIGHT)
+                    .px(OFF_PX)
+                    .center()
+                    .child(
+                        text(tr("Off"))
+                            .key("label")
+                            .font(value_font(p))
+                            .color(p.faint()),
+                    ),
             };
             row()
                 .key("face")
@@ -1448,7 +1467,7 @@ pub(super) fn keys_button(ui: &Ui, p: Paint, target: ShortcutTarget) -> El {
         .on_press(move |ui: &mut Ui| s::begin_capture(ui, target))
         .child(col().key("content").child(content));
     if listening {
-        button = button.fill(c.bg_button_neutral);
+        button = button.fill(page_v2::recording_fill(p));
     } else {
         button = button.hover(c.hover).press(c.pressed);
     }

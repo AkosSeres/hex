@@ -69,6 +69,7 @@ mod panel;
 mod placement;
 mod presence;
 mod radar;
+mod recording_switches;
 mod screen;
 mod stage;
 mod state;
@@ -1448,6 +1449,7 @@ mod tests {
                 provider: crate::calendar::CallProvider::Zoom,
                 url: "https://anomaly.zoom.us/j/123456789".into(),
             }),
+            account: None,
         }
     }
 

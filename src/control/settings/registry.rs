@@ -3,6 +3,16 @@
 
 use crate::app_settings::HotkeySlot;
 
+mod capture;
+mod compat;
+mod screenshots;
+
+pub(super) use capture::CAPTURE_KEYS;
+#[cfg(test)]
+pub(super) use compat::NEEDS;
+pub(super) use compat::{RETIRED, needs};
+pub(super) use screenshots::SCREENSHOT_KEYS;
+
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Kind {
     Bool,
@@ -46,6 +56,9 @@ pub(super) struct Key {
     pub(super) optional: bool,
     /// Why it can't be set here, if it can't.
     pub(super) read_only: Option<&'static str>,
+    /// Takes effect only in dev builds: stable keeps the value but reports
+    /// it unavailable and refuses writes.
+    pub(super) dev_build: bool,
     pub(super) about: &'static str,
 }
 
@@ -55,27 +68,30 @@ const fn key(key: &'static str, kind: Kind, about: &'static str) -> Key {
         kind,
         optional: false,
         read_only: None,
+        dev_build: false,
         about,
     }
 }
 
-const fn optional(key: &'static str, kind: Kind, about: &'static str) -> Key {
+const fn optional(name: &'static str, kind: Kind, about: &'static str) -> Key {
     Key {
-        key,
-        kind,
         optional: true,
-        read_only: None,
-        about,
+        ..key(name, kind, about)
     }
 }
 
-const fn read_only(key: &'static str, kind: Kind, about: &'static str, why: &'static str) -> Key {
+const fn read_only(name: &'static str, kind: Kind, about: &'static str, why: &'static str) -> Key {
     Key {
-        key,
-        kind,
-        optional: false,
         read_only: Some(why),
-        about,
+        ..key(name, kind, about)
+    }
+}
+
+/// A setting only dev builds offer; stable keeps it but never writes it.
+const fn dev(name: &'static str, kind: Kind, about: &'static str) -> Key {
+    Key {
+        dev_build: true,
+        ..key(name, kind, about)
     }
 }
 
@@ -225,89 +241,27 @@ pub(super) const KEYS: &[Key] = &[
          (the default) turns it off",
     ),
     optional(
+        "translate_hotkey",
+        Kind::Shortcut(HotkeySlot::Translate),
+        "Labs: hold to speak and translate into translate_target (macOS, with labs.translate); \
+         none (the default) turns it off",
+    ),
+    key(
+        "translate_target",
+        Kind::Choice(crate::app_settings::TRANSLATE_TARGETS),
+        "Labs: the language Translate writes and speaks in; ja by default",
+    ),
+    key(
+        "translate_speak",
+        Kind::Bool,
+        "Labs: speak each finished translation aloud; on by default",
+    ),
+    optional(
         "terminal_paste_hotkey",
         Kind::Shortcut(HotkeySlot::TerminalPaste),
         "Labs: another shortcut that dictates like dictation_hotkey and always pastes with \
          Ctrl+Shift+V (Windows, Linux, with labs.terminal_paste_shortcut); none (the default) \
          turns it off",
-    ),
-    key(
-        "screenshots.hotkey",
-        Kind::Shortcut(HotkeySlot::Screenshot),
-        "Labs: the screenshot shortcut, command+shift+4 by default: drag an area, or \
-         press space to pick a window (macOS, with labs.screenshots)",
-    ),
-    optional(
-        "screenshots.record_hotkey",
-        Kind::Shortcut(HotkeySlot::ScreenshotRecord),
-        "Labs: opens the recording toolbar or unified capture bar (area, window, or full \
-         screen, and its audio), and press it again to stop; command+shift+5 by default, \
-         none turns it off (macOS, with labs.screenshots and capture.enabled)",
-    ),
-    optional(
-        "screenshots.folder",
-        Kind::Path,
-        "Labs: folder screenshots are saved to; none uses ~/Pictures/Hex (macOS)",
-    ),
-    key(
-        "screenshots.scale_to_1x",
-        Kind::Bool,
-        "Labs: record a Retina display at its size in points, a quarter of the pixels; \
-         off by default (macOS)",
-    ),
-    key(
-        "screenshots.max_resolution",
-        Kind::Choice(&["original", "1440p", "1080p", "720p"]),
-        "Labs: the largest a screen recording is, by its long edge (2560, 1920, or 1280 \
-         pixels); original (the default) keeps its size (macOS)",
-    ),
-    key(
-        "screenshots.frame_rate",
-        Kind::NumberChoice(&["30", "60"]),
-        "Labs: a screen recording's frames a second; 60 by default (macOS)",
-    ),
-    key(
-        "screenshots.quality",
-        Kind::Choice(&["high", "medium", "low"]),
-        "Labs: how much detail a screen recording keeps; high (the default) keeps small \
-         text crisp (macOS)",
-    ),
-    key(
-        "screenshots.record_codec",
-        Kind::Choice(&["h264", "hevc"]),
-        "Labs: what a screen recording is encoded as: h264 (the default) plays in every \
-         browser and chat app, at up to 4K; hevc is smaller and keeps a 5K display's pixels \
-         (macOS)",
-    ),
-    key(
-        "screenshots.export_size",
-        Kind::Choice(&["original", "1080p", "720p"]),
-        "Labs: the size the screenshot editor exports a recording at; original (the \
-         default) copies it as recorded (macOS)",
-    ),
-    optional(
-        "screenshots.export_folder",
-        Kind::Path,
-        "Labs: the folder the screenshot editor's Save panel last saved to; none starts it in \
-         screenshots.folder (macOS)",
-    ),
-    key(
-        "screenshots.record_kind",
-        Kind::Choice(&["area", "window", "screen"]),
-        "Labs: what screen recording captures (area, window, or screen), as last chosen in \
-         the recording toolbar or unified capture bar; area by default (macOS)",
-    ),
-    key(
-        "screenshots.record_microphone",
-        Kind::Text,
-        "Labs: the microphone a screen recording keeps: none, default (the one dictation \
-         uses, the default), or an input device's name (macOS)",
-    ),
-    key(
-        "screenshots.record_system_audio",
-        Kind::Bool,
-        "Labs: a screen recording also keeps what the computer plays, through the Screen \
-         Recording grant it already has; off by default (macOS)",
     ),
     key(
         "show_dock_icon",
@@ -357,6 +311,135 @@ pub(super) const KEYS: &[Key] = &[
         Kind::Json,
         "Recently used models, each with its language",
         "Hex records these as you switch models",
+    ),
+    key(
+        "remote_transcription.backend",
+        Kind::Choice(&["console", "custom", "opencode", "opencode_remote"]),
+        "The remote speech backend: OpenCode Console (the default), Custom API, local OpenCode, or remote OpenCode (with labs.remote_dictation)",
+    ),
+    key(
+        "remote_transcription.use_for.dictation",
+        Kind::Bool,
+        "Use the selected remote backend for dictation instead of local speech (with labs.remote_dictation); off by default",
+    ),
+    key(
+        "remote_transcription.use_for.annotate",
+        Kind::Bool,
+        "Use the selected remote backend for Annotate screen captures (with labs.remote_dictation); off by default",
+    ),
+    key(
+        "remote_transcription.console.provider_key",
+        Kind::Text,
+        "The Console provider key selected in the Remote dictation dialog (with labs.remote_dictation); empty means no model is selected",
+    ),
+    key(
+        "remote_transcription.console.model_id",
+        Kind::Text,
+        "The Console model ID selected in the Remote dictation dialog (with labs.remote_dictation); empty means no model is selected",
+    ),
+    key(
+        "remote_transcription.console.variant",
+        Kind::Text,
+        "The Console reasoning variant for that model (with labs.remote_dictation); empty means the model's default",
+    ),
+    key(
+        "remote_transcription.console.api",
+        Kind::Choice(&["chat", "transcription"]),
+        "The Console API the selected model uses (with labs.remote_dictation): chat or transcription",
+    ),
+    key(
+        "remote_transcription.custom.protocol",
+        Kind::Choice(&[
+            "openai-chat",
+            "openai-responses",
+            "google-gemini",
+            "openai-transcriptions",
+            "google-transcriptions",
+            "deepgram",
+            "elevenlabs",
+            "assemblyai",
+        ]),
+        "The Custom API protocol used by remote dictation (with labs.remote_dictation)",
+    ),
+    key(
+        "remote_transcription.custom.base_url",
+        Kind::Text,
+        "The Custom API base URL; empty uses the protocol's default endpoint",
+    ),
+    key(
+        "remote_transcription.custom.provider_id",
+        Kind::Text,
+        "The models.dev provider ID for Custom API key lookup and presets; empty or custom uses the manual API key slot",
+    ),
+    key(
+        "remote_transcription.custom.model_id",
+        Kind::Text,
+        "The Custom API model ID sent on the wire; empty means no model is selected",
+    ),
+    key(
+        "remote_transcription.custom.image_input",
+        Kind::Bool,
+        "Whether the Custom API chat model accepts screenshots; on by default, ignored for transcription protocols",
+    ),
+    key(
+        "remote_transcription.custom.variant",
+        Kind::Text,
+        "The Custom API reasoning variant for chat protocols; empty means the model's default",
+    ),
+    key(
+        "remote_transcription.custom.extra_body",
+        Kind::Text,
+        "Optional JSON object merged into the Custom API request body (not accepted by Deepgram)",
+    ),
+    key(
+        "remote_transcription.opencode.provider_key",
+        Kind::Text,
+        "The local OpenCode provider key selected in the Remote dictation dialog (with labs.remote_dictation); empty means no model is selected",
+    ),
+    key(
+        "remote_transcription.opencode.model_id",
+        Kind::Text,
+        "The local OpenCode model ID selected in the Remote dictation dialog (with labs.remote_dictation); empty means no model is selected",
+    ),
+    key(
+        "remote_transcription.opencode.variant",
+        Kind::Text,
+        "The local OpenCode reasoning variant for that model (with labs.remote_dictation); empty means the model's default",
+    ),
+    key(
+        "remote_transcription.opencode.api",
+        Kind::Choice(&["chat", "transcription"]),
+        "The local OpenCode API the selected model uses (with labs.remote_dictation): chat or transcription",
+    ),
+    key(
+        "remote_transcription.opencode_remote.base_url",
+        Kind::Text,
+        "The remote OpenCode server base URL (http:// or https://) used by remote dictation (with labs.remote_dictation); empty means no server is configured",
+    ),
+    key(
+        "remote_transcription.opencode_remote.provider_key",
+        Kind::Text,
+        "The remote OpenCode provider key selected in the Remote dictation dialog (with labs.remote_dictation); empty means no model is selected",
+    ),
+    key(
+        "remote_transcription.opencode_remote.model_id",
+        Kind::Text,
+        "The remote OpenCode model ID selected in the Remote dictation dialog (with labs.remote_dictation); empty means no model is selected",
+    ),
+    key(
+        "remote_transcription.opencode_remote.variant",
+        Kind::Text,
+        "The remote OpenCode reasoning variant for that model (with labs.remote_dictation); empty means the model's default",
+    ),
+    key(
+        "remote_transcription.opencode_remote.api",
+        Kind::Choice(&["chat", "transcription"]),
+        "The remote OpenCode API the selected model uses (with labs.remote_dictation): chat or transcription",
+    ),
+    key(
+        "remote_transcription.include_screenshot",
+        Kind::Bool,
+        "Allow a screenshot in a remote transcription request (with labs.remote_dictation); off by default",
     ),
     key(
         "vocabulary_boost",
@@ -436,6 +519,24 @@ pub(super) const KEYS: &[Key] = &[
          that sounds the same take their Vocabulary spelling",
     ),
     key(
+        "labs.new_settings_window",
+        Kind::Bool,
+        "Labs: every settings view in flat groups, with General grouped by job, plainer names \
+         and one-click controls",
+    ),
+    key(
+        "labs.new_settings_window_icons",
+        Kind::Choice(&["all", "limited", "none"]),
+        "Labs: which rows lead with an icon in New settings window: all, limited (only General's \
+         Transcription, App and Agents) or none",
+    ),
+    key(
+        "labs.new_settings_window_agents_done",
+        Kind::Bool,
+        "Labs: New settings window's agent setup on General is finished, so its steps fold \
+         away",
+    ),
+    key(
         "labs.only_my_languages",
         Kind::Bool,
         "Labs: with Language on Auto, a dictation is transcribed only in the languages \
@@ -446,6 +547,12 @@ pub(super) const KEYS: &[Key] = &[
         Kind::Json,
         "Labs: the languages Only my languages limits Auto to, as a JSON list or a comma list \
          of language codes (en,es); empty leaves Auto as it is",
+    ),
+    key(
+        "labs.remote_dictation",
+        Kind::Bool,
+        "Labs: OpenCode Console, Custom API, local OpenCode, and Remote OpenCode as speech sources \
+         for dictation and annotated screen recordings; adds the Remote dictation row in General",
     ),
     key(
         "labs.vocabulary_menu",
@@ -470,7 +577,7 @@ pub(super) const KEYS: &[Key] = &[
     ),
     key(
         "labs.unload_idle_minutes",
-        Kind::NumberChoice(&["5", "15", "30", "60"]),
+        Kind::NumberChoice(&["1", "5", "15", "30", "60"]),
         "Minutes unused before Labs › Free memory when idle unloads the model",
     ),
     key(
@@ -559,8 +666,8 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.tech_words",
         Kind::Bool,
-        "Labs: write common tech terms the standard way in English dictations (spoken \"a p i\" \
-         becomes API, \"github\" becomes GitHub), without an AI model",
+        "Labs: write common tech terms the standard way in English, French, and Italian \
+         dictations (spoken \"a p i\" becomes API, \"github\" becomes GitHub), without an AI model",
     ),
     key(
         "labs.italian_cleanup",
@@ -649,6 +756,11 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: in Toggle mode, a press held past the hold threshold dictates until it lifts; a short tap still starts and stops (macOS)",
     ),
     key(
+        "labs.toggle_stop_immediately",
+        Kind::Bool,
+        "Labs: in Toggle mode, the press that stops dictation keeps audio only up to that press, so text appears sooner but a press made too early can cut off the last word (macOS)",
+    ),
+    key(
         "labs.double_tap_modifiers",
         Kind::Bool,
         "Labs: Double-tap shortcut mode accepts a shortcut without a key, one or more \
@@ -699,6 +811,14 @@ pub(super) const KEYS: &[Key] = &[
         "labs.keep_recordings",
         Kind::Bool,
         "Labs: dictations saved to History keep their audio, so History can transcribe them again with another model; off stops saving, clearing History deletes it",
+    ),
+    optional(
+        "labs.dictation_audio_max_count",
+        Kind::Integer {
+            min: 1,
+            max: 10_000,
+        },
+        "Labs: while keep recordings is on, only the newest this many dictations keep their audio; older ones keep their text, and entries without audio take no slot. none (the default) keeps audio up to the recordings' size cap",
     ),
     key(
         "labs.copy_dictation_audio",
@@ -811,7 +931,12 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.screenshots",
         Kind::Bool,
-        "Labs: screenshots.hotkey (command+shift+4) drags out an area or, after space, picks a window; the PNG is copied and saved to screenshots.folder (macOS)",
+        "Labs: screenshots.hotkey (control+option+command+1 in dev builds, command+shift+4 in stable) opens the capture toolbar; the image is copied and saved to screenshots.folder (macOS)",
+    ),
+    key(
+        "labs.screen_recording",
+        Kind::Bool,
+        "Labs: record the screen with screenshots.record_hotkey and its delivery settings, independent of Annotate and Screenshots (macOS, Windows, Linux); encoding and system-audio options are macOS only",
     ),
     key(
         "labs.annotate_replay",
@@ -851,12 +976,22 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.screenshot_auto_close",
         Kind::Bool,
-        "Labs: with Screenshots on, a shot's or recording's card in the corner closes by itself after resting five seconds with the pointer off it and not open in the editor; Restore Last Capture brings it back, and off, cards stay until closed (macOS)",
+        "Labs: with Screenshots on, a shot's or recording's card in the corner closes by itself after resting 30 seconds with the pointer off it and not open in the editor; Restore Last Capture brings it back, and off, cards stay until closed (macOS)",
+    ),
+    key(
+        "labs.screenshot_copy_closes",
+        Kind::Bool,
+        "Labs: with Screenshots on, Copy (Cmd-C) in the screenshot editor closes the editor once the edited picture is on the clipboard and dismisses the card it was opened from; a failed copy keeps the editor open, and off, the editor stays open after Copy (macOS)",
+    ),
+    key(
+        "labs.recording_shift_ink",
+        Kind::Bool,
+        "Labs: with Screenshots on, holding Shift alone during a screen recording draws short-lived ink as the pointer moves over the recorded area, without clicking; the ink ends when Shift is released, and off, Shift ink needs a click and drag (macOS)",
     ),
     key(
         "labs.unified_capture",
         Kind::Bool,
-        "Labs: with Screenshots on, one capture bar in the picker (Screenshot or Record; Area, Window, or Full screen), no dim before a drag, Shift alone starts Annotate on the window under the pointer, and a Trash target shows while a card is dragged (macOS)",
+        "Labs: with Screenshots on, use one capture bar for screenshots and recordings and hold Shift to annotate. Dev builds include this with Screenshots regardless of this saved switch (macOS)",
     ),
     key(
         "labs.annotate_shortcut_pastes",
@@ -889,9 +1024,19 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: on Wayland, a screen capture records the monitor under the pointer, and each monitor keeps its own screen-cast choice (Linux)",
     ),
     key(
+        "labs.meeting_exclude_dictation",
+        Kind::Bool,
+        "Labs: while a meeting records, Hex's microphone goes silent in the recording while you dictate and comes back when the dictation ends; a microphone muted by hand stays muted, and the call's own audio keeps recording (macOS and Windows)",
+    ),
+    key(
         "labs.meeting_microphone_mute",
         Kind::Bool,
         "Labs: while a meeting records, Mute microphone leaves Hex's microphone out of the recording and Unmute microphone puts it back; the call's own audio keeps recording and transcribing (macOS)",
+    ),
+    key(
+        "labs.meeting_pause",
+        Kind::Bool,
+        "Labs: while a meeting records, Pause in the recording capsule leaves both the microphone and the call's audio out of the recording until Resume, and the recording carries on as the same meeting (macOS)",
     ),
     key(
         "labs.meeting_radar",
@@ -932,6 +1077,11 @@ pub(super) const KEYS: &[Key] = &[
         "labs.picker_downloaded",
         Kind::Bool,
         "Labs: the speech model picker's All speech models view offers Only downloaded models, with the space they take",
+    ),
+    key(
+        "labs.windows_proxy_sign_in",
+        Kind::Bool,
+        "Labs: when a proxy asks for a sign-in (Negotiate or NTLM), Hex signs in to it with your Windows account, so model downloads get through; only the proxy sees the sign-in (Windows)",
     ),
     key(
         "labs.yolo_mode",
@@ -981,6 +1131,20 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: the menu bar lists the next calendar meetings, each a local start and end time and \
          title; choosing one that has a call link opens it, and that click doesn't start a \
          recording (macOS, with Meetings on and a calendar connected)",
+    ),
+    key(
+        "labs.hide_unanswered_invites",
+        Kind::Bool,
+        "Labs: calendar invitations you haven't accepted, declined, or marked maybe stay out of \
+         upcoming meetings, reminders, and call matching (macOS, with Meetings on and a calendar \
+         connected)",
+    ),
+    key(
+        "labs.meet_calendar_account",
+        Kind::Bool,
+        "Labs: Google Meet calls joined from a reminder or the menu bar open in the Google \
+         account of the event's calendar, when the account names an address; otherwise the link \
+         opens unchanged (macOS, with Meetings on and a calendar connected)",
     ),
     key(
         "labs.pause_menu",
@@ -1083,6 +1247,11 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: meetings.hotkey starts a meeting recording when idle and stops the active one when recording",
     ),
     key(
+        "labs.meeting_import_cli",
+        Kind::Bool,
+        "Labs: hex meetings import <file> hands an audio file to the running Hex, which transcribes, summarizes, and exports it as a meeting as Meetings › Import audio… does (macOS)",
+    ),
+    key(
         "labs.meeting_retranscribe",
         Kind::Bool,
         "Labs: a finished meeting's saved audio can be transcribed again in another language, keeping the old transcript to restore (hex meetings retranscribe)",
@@ -1101,6 +1270,26 @@ pub(super) const KEYS: &[Key] = &[
         "labs.speaker_diarization",
         Kind::Bool,
         "Labs: tell remote speakers apart by voice in any meeting or imported recording as Speaker 1, Speaker 2, and so on, using ephemeral in-memory voice embeddings that never touch disk",
+    ),
+    key(
+        "labs.translate",
+        Kind::Bool,
+        "Labs: hold translate_hotkey to speak and translate into translate_target, then show and speak the result (macOS 26+)",
+    ),
+    key(
+        "labs.local_ocr",
+        Kind::Bool,
+        "Labs: read text from the focused window screenshot locally and add it as dictation context",
+    ),
+    key(
+        "labs.keyboard_shortcuts",
+        Kind::Bool,
+        "Labs: a read-only Shortcuts pane lists every available keyboard shortcut in one place (dev builds)",
+    ),
+    key(
+        "labs.refined_navigation",
+        Kind::Bool,
+        "Labs: refined navigation and view switching (dev builds)",
     ),
     key(
         "meetings.enabled",
@@ -1262,6 +1451,7 @@ pub(super) const KEYS: &[Key] = &[
         "ui_language",
         Kind::Choice(&[
             "en", "pl", "zh", "zh-Hant", "ja", "de", "es", "uk", "pt", "fr", "ru", "hu", "tr",
+            "it", "nl",
         ]),
         "Interface language; none follows the system",
     ),
@@ -1282,138 +1472,7 @@ pub(super) const KEYS: &[Key] = &[
     ),
 ];
 
-/// Captures exist only in builds with the `capture` build option.
-#[cfg(hex_capture)]
-pub(super) const CAPTURE_KEYS: &[Key] = &[
-    key(
-        "capture.enabled",
-        Kind::Bool,
-        "Annotate: record the screen while you draw and talk (on by default)",
-    ),
-    key(
-        "capture.hotkey",
-        Kind::Shortcut(HotkeySlot::Capture),
-        "The Annotate shortcut: press to start recording and again to finish",
-    ),
-    optional(
-        "capture.replay_hotkey",
-        Kind::Shortcut(HotkeySlot::CaptureReplay),
-        "Labs: shortcut to export the last 15 s from Annotate's rolling replay buffer, or hold to narrate over it (macOS 27+, with labs.annotate_replay); none turns it off",
-    ),
-    key(
-        "capture.transcriber",
-        Kind::Choice(&["parakeet", "apple"]),
-        "What transcribes a capture's narration: Hex's loaded model or Apple's",
-    ),
-    optional(
-        "capture.folder",
-        Kind::Path,
-        "Folder for new captures; none uses the annotations folder in Hex's application data",
-    ),
-    optional(
-        "capture.media_days",
-        RETENTION_DAYS,
-        "Days a capture keeps its video and audio; none keeps them",
-    ),
-    optional(
-        "capture.bundle_days",
-        RETENTION_DAYS,
-        "Days a capture is kept; none keeps it",
-    ),
-    key(
-        "capture.routing",
-        Kind::Json,
-        "Where captures go among OpenCode sessions: router settings (autoSend, sites, apps, smartRouting, …) as a JSON object",
-    ),
-    optional(
-        "capture.routing.agent_host",
-        Kind::Text,
-        "SSH host running OpenCode when sessions live on another computer; none uses this computer",
-    ),
-    optional(
-        "capture.routing.agent_opencode",
-        Kind::Text,
-        "The `opencode` command on `capture.routing.agent_host`; none uses direct HTTP over SSH (falling back to `opencode`)",
-    ),
-    key(
-        "capture.show_overlays_in_recordings",
-        Kind::Bool,
-        "Let screen recordings, captures included, show Hex's capsules, ink, and HUD (for demos)",
-    ),
-];
-#[cfg(not(hex_capture))]
-pub(super) const CAPTURE_KEYS: &[Key] = &[];
-#[cfg(hex_capture)]
-const RETENTION_DAYS: Kind = Kind::Integer { min: 1, max: 3650 };
-
 #[cfg(target_os = "macos")]
 const SUMMARIES: Kind = Kind::Choice(&["off", "mac", "opencode"]);
 #[cfg(not(target_os = "macos"))]
 const SUMMARIES: Kind = Kind::Choice(&["off", "opencode"]);
-
-/// Keys that were replaced, and what replaced them.
-pub(super) const RETIRED: &[(&str, &str)] = &[
-    (
-        "meetings.summarize_with_apple_intelligence",
-        "meetings.summaries mac",
-    ),
-    (
-        "meetings.summarize_with_opencode",
-        "meetings.summaries opencode",
-    ),
-    (
-        "labs.stop_when_call_ends",
-        "meetings.stop_when_call_ends true",
-    ),
-    (
-        "labs.meeting_descriptive_filenames",
-        "meetings.export.descriptive_filenames true",
-    ),
-    ("labs.meeting_notes_file", "meetings.export.notes_file true"),
-    ("labs.expire_meeting_audio", "meetings.audio_retention week"),
-    ("labs.yearly_stats", "labs.history_stats true"),
-    ("labs.cleanup_tagger", "clean_up_what_i_say true"),
-    ("labs.cleanup_tagger_v2", "clean_up_what_i_say true"),
-    ("labs.screen_vocabulary", "screen_vocabulary true"),
-    ("labs.learn_from_corrections", "learn_from_corrections true"),
-    ("labs.meeting_speaker_names", "meetings.speaker_names true"),
-    ("labs.live_chapters", "meetings.live_chapters true"),
-];
-
-/// Settings that act only where Hex has a capability (by its
-/// `rune_ui::capabilities` name), the same one that shows their row in the
-/// window. The first matching prefix decides.
-pub(super) const NEEDS: &[(&str, &str)] = &[
-    ("meetings.calendar.", "calendar"),
-    ("meetings.speaker_names", "meeting_speaker_names"),
-    ("labs.meet_app_speaker_names", "meeting_speaker_names"),
-    ("meetings.", "meetings"),
-    ("labs.meeting_shortcut", "meetings"),
-    ("labs.meeting_lifecycle_events", "meetings"),
-    ("labs.meeting_tags", "meetings"),
-    ("labs.meeting_retranscribe", "meetings"),
-    ("labs.speaker_diarization", "meetings"),
-    ("labs.stop_any_call_recording", "meetings"),
-    ("labs.meeting_api_status", "meetings"),
-    ("labs.meeting_microphone_mute", "meetings"),
-    ("labs.meeting_radar", "meetings"),
-    ("labs.hide_meeting_menu_bar_timer", "meetings"),
-    ("experimental.hex_microphone", "fun"),
-    ("typed_text_hotkey", "typed_text"),
-    ("show_dock_icon", "dock_icon"),
-    ("screen_vocabulary", "screen_vocabulary"),
-    ("learn_from_corrections", "learn_from_corrections"),
-    ("labs.hide_menu_bar_icon", "dock_icon"),
-    ("labs.app_model_switching", "app_model_switching"),
-    ("keyboard_model_switching.", "keyboard_model_switching"),
-    ("enable_on_launch", "listener_control"),
-    ("share_dictation_shortcut", "share_shortcut"),
-];
-
-/// The capability `key` needs, if any.
-pub(super) fn needs(key: &str) -> Option<&'static str> {
-    NEEDS
-        .iter()
-        .find(|(prefix, _)| key == *prefix || key.starts_with(prefix))
-        .map(|(_, capability)| *capability)
-}

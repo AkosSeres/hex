@@ -10,7 +10,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use rune::{El, TextEdit, Tx, col, row, text};
-use rune_kit::{Select, SelectAppearance, TextInput};
+use rune_kit::{Select, SelectAppearance};
 
 use super::controls::{ButtonKind, Paint, button};
 use super::list_detail::{self as ld, Item};
@@ -24,10 +24,12 @@ use crate::transcription::models::TranscriptionModelId;
 
 mod actions;
 mod audio;
+pub(super) mod dispatch;
 mod heatmap;
+mod ocr_prompt;
 mod selection;
 mod stats;
-#[cfg(all(target_os = "macos", hex_capture))]
+#[cfg(hex_capture)]
 pub(super) mod unified;
 
 pub(super) use self::audio::AudioCopy;
@@ -37,7 +39,7 @@ use super::output::preview;
 
 #[derive(Default)]
 pub(super) struct HistoryPane {
-    #[cfg(all(target_os = "macos", hex_capture))]
+    #[cfg(hex_capture)]
     pub(super) unified: unified::Pane,
     store: Option<History>,
     pub(super) entries: Vec<HistoryEntry>,
@@ -129,7 +131,7 @@ impl HistoryPane {
     /// The host's store; `None` when it could not open one.
     pub(super) fn shared(store: Option<History>) -> Self {
         Self {
-            #[cfg(all(target_os = "macos", hex_capture))]
+            #[cfg(hex_capture)]
             unified: unified::Pane::live(),
             error: store
                 .is_none()
@@ -343,6 +345,7 @@ impl HistoryPane {
                     kind,
                     raw_text: raw.into(),
                     final_text: final_text.into(),
+                    ocr_prompt: None,
                     application: app.map(str::to_owned),
                     processing: None,
                     audio_ms: 4200,
@@ -787,8 +790,8 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
 
 /// The header's actions and the list + detail body.
 pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
-    #[cfg(all(target_os = "macos", hex_capture))]
-    if ui.history.unified.enabled {
+    #[cfg(hex_capture)]
+    if dispatch::use_unified(ui, p) {
         return unified::view(ui, p, layer);
     }
     let pane = &ui.history;
@@ -855,13 +858,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
                 );
                 selected_above = selected;
             }
-            let search = TextInput::new(&pane.search)
-                .placeholder(tr("Search history"))
-                .width(None)
-                .leading_icon(p.k.glyph.search)
-                .on_edit(|ui: &mut Ui| &mut ui.history.search)
-                .build(p.k)
-                .key("history-search");
+            let search = dispatch::search_field(ui, p);
             let column = ld::list_column(p, search, "history-scroll", list);
             ld::body(p, "history-body", column, detail(ui, p, layer))
         }
@@ -881,14 +878,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> (Vec<El>, El) {
 /// What Clear all is called: its row's title, and the button that confirms
 /// it. With annotations in the list too, it says it clears only dictations.
 pub(super) fn clear_labels(ui: &Ui) -> (&'static str, &'static str) {
-    #[cfg(all(target_os = "macos", hex_capture))]
-    if ui.history.unified.enabled {
-        let label = tr("Clear dictation history");
-        return (label, label);
-    }
-    let _ = ui;
-    let label = tr("Clear all history");
-    (label, label)
+    dispatch::clear_labels(ui)
 }
 
 /// History links to its single retention control, including when it is off.
@@ -1076,6 +1066,9 @@ fn detail(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
                         .wrap(),
                 ),
         );
+    }
+    if let Some(prompt) = entry.ocr_prompt.as_deref() {
+        body = body.child(ocr_prompt::section(p, prompt));
     }
     body = body.child(ld::facts(p, facts));
     if ui.settings.labs.keep_recordings && entry.has_recording() {
@@ -1544,6 +1537,7 @@ mod tests {
                     kind: HistoryKind::Dictation,
                     raw_text: text.into(),
                     final_text: text.into(),
+                    ocr_prompt: None,
                     application: None,
                     processing: None,
                     audio_ms: 1_000,
@@ -1576,6 +1570,7 @@ mod tests {
                 kind: HistoryKind::Dictation,
                 raw_text: "alpha second".into(),
                 final_text: "alpha second".into(),
+                ocr_prompt: None,
                 application: None,
                 processing: None,
                 audio_ms: 1_000,

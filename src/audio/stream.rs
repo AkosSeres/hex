@@ -18,7 +18,12 @@ use cpal::traits::DeviceTrait;
 use cpal::traits::HostTrait;
 use cpal::{Device, SizedSample, Stream, StreamConfig};
 
-use super::instant::{CaptureInstant, duration_for_frames};
+use super::downmix::Downmix;
+#[cfg(target_os = "windows")]
+use super::instant::CaptureClock;
+use super::instant::CaptureInstant;
+#[cfg(not(target_os = "windows"))]
+use super::instant::duration_for_frames;
 #[cfg(target_os = "windows")]
 use super::open::{
     OpenRequest, SelectedFallback, device_name, input_devices_of, open_configured_input,
@@ -28,6 +33,8 @@ use super::routes::audio_service_restart_generation;
 use super::routes::notify_input_route_changed;
 #[cfg(target_os = "macos")]
 use super::routes::watch_input_devices;
+#[cfg(target_os = "macos")]
+use super::stream_clock::{self, StreamClock};
 #[cfg(target_os = "macos")]
 use super::uses_fixture;
 use super::{input_format, interruption, overloads};
@@ -417,6 +424,8 @@ impl AudioInput {
         // them: the error callback only counts them, and this poll writes the
         // count.
         overloads::report();
+        #[cfg(target_os = "macos")]
+        stream_clock::report();
         if self.watch_service_restarts
             && audio_service_restart_generation() != self.restart_generation
         {
@@ -520,13 +529,6 @@ impl Drop for AudioInput {
     }
 }
 
-pub(super) fn mono<T>(samples: &[T], channels: usize, convert: impl Fn(&T) -> f32) -> Vec<f32> {
-    samples
-        .chunks(channels)
-        .map(|frame| frame.iter().map(&convert).sum::<f32>() / channels as f32)
-        .collect()
-}
-
 /// Where a stream reports errors to the audio owner.
 #[derive(Clone)]
 pub(super) struct StreamErrorReporter {
@@ -570,9 +572,17 @@ fn report_stream_error(sender: &SyncSender<StreamError>, error: cpal::Error) {
         // the audio owner writes the burst. Real sample gaps still surface as
         // capture discontinuities.
         cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied => overloads::record(),
+        // A dead ALSA stream can call back thousands of times before the
+        // audio owner closes it (#4449). The one-slot channel already folds
+        // those into one failure, so the log follows it: a failure the slot
+        // turns away is a repeat the owner is already handling.
         _ => {
-            tracing::error!(%error, "microphone stream failed");
-            let _ = sender.try_send(StreamError::Failed(error.to_string()));
+            if sender
+                .try_send(StreamError::Failed(error.to_string()))
+                .is_ok()
+            {
+                tracing::error!(%error, "microphone stream failed");
+            }
         }
     }
 }
@@ -587,12 +597,29 @@ pub(super) fn build_stream<T: SizedSample>(
     convert: impl Fn(T) -> f32 + Send + 'static,
 ) -> Result<Stream> {
     let sample_rate = config.sample_rate;
+    // A Windows driver whose packet time never advances would freeze the hold
+    // clock; the fallback keeps the timeline tied to the audio delivered
+    // (#3228). Linux keeps its own stream timestamps untouched.
+    #[cfg(target_os = "windows")]
+    let mut clock = CaptureClock::default();
+    // A cold macOS device can stamp stale or future times (#4095); the
+    // timeline stays on the real clock instead of reading lost audio.
+    #[cfg(target_os = "macos")]
+    let mut clock = StreamClock::default();
+    let mut downmix = Downmix::new(channels, sample_rate);
     device
         .build_input_stream(
             *config,
             move |data: &[T], info| {
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                let captured_through = clock.captured_through(
+                    CaptureInstant::from_stream(info.timestamp().capture),
+                    data.len() / channels,
+                    sample_rate,
+                );
+                #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                 let captured_through = captured_through(info, data.len() / channels, sample_rate);
-                let mono_samples = mono(data, channels, |sample| convert(*sample));
+                let mono_samples = downmix.mono(data, |sample| convert(*sample));
                 feed.push(&mono_samples);
                 let _ = sender.send((mono_samples, captured_through));
             },
@@ -602,6 +629,7 @@ pub(super) fn build_stream<T: SizedSample>(
         .wrap_err_with(|| format!("could not open {} microphone stream", T::FORMAT))
 }
 
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn captured_through(
     info: &cpal::InputCallbackInfo,
     frames: usize,
@@ -636,6 +664,18 @@ mod tests {
             errors.try_recv().unwrap(),
             StreamError::Failed("Device sample rate changed".into())
         );
+    }
+
+    #[test]
+    fn repeated_stream_failures_reach_the_audio_owner_once() {
+        let (sender, errors) = mpsc::sync_channel(1);
+
+        for _ in 0..1_000 {
+            report_stream_error(&sender, cpal::ErrorKind::DeviceNotAvailable.into());
+        }
+
+        assert!(errors.try_recv().is_ok());
+        assert!(errors.try_recv().is_err());
     }
 
     #[test]

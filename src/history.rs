@@ -21,13 +21,14 @@ use serde::{Deserialize, Serialize};
 pub mod annotations;
 pub mod captures;
 mod deferred;
-#[cfg(target_os = "macos")]
+#[cfg(hex_capture)]
 pub(crate) mod paste_source;
 mod persistence;
 pub mod playback;
 pub mod recordings;
 pub mod stats;
-#[cfg(all(target_os = "macos", hex_capture))]
+#[cfg(hex_capture)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod timeline;
 pub mod usage;
 pub mod versions;
@@ -145,6 +146,9 @@ pub struct HistoryEntry {
     pub raw_text: String,
     /// Text that was actually inserted.
     pub final_text: String,
+    /// The local OCR text that prompted this transcription, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -187,6 +191,7 @@ impl HistoryEntry {
     fn text_bytes(&self) -> usize {
         self.raw_text.len()
             + self.final_text.len()
+            + self.ocr_prompt.as_ref().map_or(0, String::len)
             + self
                 .versions
                 .iter()
@@ -231,6 +236,7 @@ pub struct HistoryDraft {
     pub kind: HistoryKind,
     pub raw_text: String,
     pub final_text: String,
+    pub ocr_prompt: Option<String>,
     pub application: Option<String>,
     pub processing: Option<HistoryProcessing>,
     pub audio_ms: u64,
@@ -296,9 +302,9 @@ pub fn read_snapshot(path: &std::path::Path) -> io::Result<Vec<HistoryEntry>> {
 
 /// Owner-only bounded history store. Entries are held oldest-first.
 pub struct HistoryStore {
-    #[cfg(all(target_os = "macos", hex_capture))]
+    #[cfg(hex_capture)]
     cancel_generation: u64,
-    #[cfg(target_os = "macos")]
+    #[cfg(hex_capture)]
     recovery: Option<paste_source::Recovery>,
     path: PathBuf,
     /// Labs › Keep recordings' audio, one file per entry.
@@ -306,6 +312,9 @@ pub struct HistoryStore {
     /// Labs › Dictation stats' daily rollup, beside the store.
     usage: PathBuf,
     recording_cap: u64,
+    /// How many entries may keep their recording (Labs › Keep recordings'
+    /// `labs.dictation_audio_max_count`), read at each prune.
+    recording_count_cap: fn() -> Option<usize>,
     /// Copy-on-write with `disk_entries` and in-flight save snapshots so loading
     /// and snapshotting do not duplicate up to 16 MiB of retained history.
     entries: std::sync::Arc<Vec<HistoryEntry>>,
@@ -339,13 +348,14 @@ fn file_state(path: &std::path::Path) -> Option<(SystemTime, u64)> {
 impl HistoryStore {
     pub(super) fn empty(path: PathBuf, retention: HistoryRetention) -> Self {
         Self {
-            #[cfg(all(target_os = "macos", hex_capture))]
+            #[cfg(hex_capture)]
             cancel_generation: 0,
-            #[cfg(target_os = "macos")]
+            #[cfg(hex_capture)]
             recovery: None,
             recordings: recordings::directory(&path),
             usage: usage::path(&path),
             recording_cap: recordings::MAX_RECORDING_BYTES,
+            recording_count_cap: crate::labs::dictation_audio_max_count,
             path,
             entries: Default::default(),
             next_id: 1,
@@ -536,6 +546,9 @@ impl HistoryStore {
             kind: draft.kind,
             raw_text: truncated(&draft.raw_text, MAX_TEXT_BYTES),
             final_text: truncated(&draft.final_text, MAX_TEXT_BYTES),
+            ocr_prompt: draft
+                .ocr_prompt
+                .map(|prompt| truncated(&prompt, MAX_TEXT_BYTES)),
             application: draft
                 .application
                 .map(|application| truncated(&application, MAX_LABEL_BYTES)),
@@ -566,7 +579,7 @@ impl HistoryStore {
         if yearly && !self.defer_saves {
             self.note_usage(seed, now_ms, words, audio_ms);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(hex_capture)]
         if self
             .entries
             .last()
@@ -739,11 +752,11 @@ impl HistoryStore {
     /// Delete every entry, and the Labs › Dictation stats rollup with them. A
     /// failed save keeps the entries, so the clear can be retried.
     pub fn clear(&mut self) -> io::Result<()> {
-        #[cfg(all(target_os = "macos", hex_capture))]
+        #[cfg(hex_capture)]
         {
             self.cancel_generation += 1;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(hex_capture)]
         {
             self.recovery = None;
         }
@@ -771,11 +784,11 @@ impl HistoryStore {
             return Ok(());
         }
         self.retention = retention;
-        #[cfg(all(target_os = "macos", hex_capture))]
+        #[cfg(hex_capture)]
         {
             self.cancel_generation += 1;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(hex_capture)]
         if retention.is_off() {
             self.recovery = None;
         }
@@ -931,6 +944,27 @@ impl HistoryStore {
                 }
             }
         }
+        // Past the count limit too; entries without audio take no slot.
+        if let Some(cap) = (self.recording_count_cap)() {
+            let kept = self
+                .entries
+                .iter()
+                .filter(|entry| entry.has_recording())
+                .count();
+            if kept > cap {
+                let mut excess = kept - cap;
+                for entry in self.entries_mut() {
+                    if excess == 0 {
+                        break;
+                    }
+                    if entry.has_recording() {
+                        entry.recording_bytes = 0;
+                        excess -= 1;
+                    }
+                }
+                changed = true;
+            }
+        }
         self.prune_pending |= changed;
         if self.defer_saves && changed {
             self.unsaved = true;
@@ -1014,6 +1048,7 @@ mod tests {
             kind: HistoryKind::Dictation,
             raw_text: format!("raw {text}"),
             final_text: text.to_string(),
+            ocr_prompt: None,
             application: Some("Zed".into()),
             processing: Some(HistoryProcessing {
                 profile: "Messages".into(),
@@ -1210,6 +1245,28 @@ mod tests {
         assert!(!store.entry(first).unwrap().has_recording());
         assert!(store.entry(second).unwrap().has_recording());
         assert!(store.entry(third).unwrap().has_recording());
+        assert_eq!(recording_ids(&path), [second, third]);
+    }
+
+    #[test]
+    fn the_recordings_count_limit_drops_the_oldest_audio_but_keeps_the_text() {
+        let path = temp_path("recording-count");
+        let mut store = HistoryStore::open(path.clone(), HistoryRetention::Forever, 0);
+        store.recording_count_cap = || Some(2);
+        let first = store.record(recorded("first"), 1_000).unwrap().unwrap();
+        let second = store.record(recorded("second"), 2_000).unwrap().unwrap();
+        let text_only = store.record(draft("typed"), 2_500).unwrap().unwrap();
+        let third = store.record(recorded("third"), 3_000).unwrap().unwrap();
+
+        assert_eq!(store.len(), 4, "every entry keeps its text");
+        assert!(!store.entry(first).unwrap().has_recording());
+        assert!(store.entry(second).unwrap().has_recording());
+        assert!(!store.entry(text_only).unwrap().has_recording());
+        assert!(store.entry(third).unwrap().has_recording());
+        assert_eq!(recording_ids(&path), [second, third]);
+        drop(store);
+        let reopened = HistoryStore::open(path.clone(), HistoryRetention::Forever, 4_000);
+        assert_eq!(reopened.len(), 4, "the text survives reopening");
         assert_eq!(recording_ids(&path), [second, third]);
     }
 
@@ -2082,6 +2139,25 @@ mod tests {
         let saved: LoadedHistory = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.entries.len(), 1);
         assert_eq!(saved.entries[0].final_text, "first");
+    }
+
+    #[test]
+    fn the_ocr_prompt_stays_on_the_entry_and_survives_reopening() {
+        let path = temp_path("ocr-prompt");
+        let mut store = HistoryStore::open(path.clone(), HistoryRetention::Week, 0);
+        let mut with_prompt = draft("Route the build through HiveMind.");
+        with_prompt.ocr_prompt = Some("HiveMind\nOK".into());
+        let prompted = store.record(with_prompt, 1_000).unwrap().unwrap();
+        let plain = store
+            .record(draft("No screen context."), 2_000)
+            .unwrap()
+            .unwrap();
+        let reopened = HistoryStore::open(path, HistoryRetention::Week, 3_000);
+        assert_eq!(
+            reopened.entry(prompted).unwrap().ocr_prompt.as_deref(),
+            Some("HiveMind\nOK")
+        );
+        assert_eq!(reopened.entry(plain).unwrap().ocr_prompt, None);
     }
 
     #[test]

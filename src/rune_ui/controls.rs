@@ -4,10 +4,23 @@
 //! type, radii, elevation, and motion come from the kit's tokens.
 
 mod keycaps;
+mod landing;
 mod modal;
+mod paint;
+pub(super) mod rail;
+mod rows_v2;
+pub(super) mod search;
 
 pub(super) use keycaps::*;
+pub(in crate::rune_ui) use landing::SETTING_ROW;
+use landing::landing_shade;
 pub(super) use modal::*;
+pub(crate) use paint::Paint;
+pub(in crate::rune_ui) use paint::page_or_hang;
+pub(super) use rows_v2::{
+    VIEW_TITLE, key_paint, page, page_edge, panel_surface, section_stack, settings_paint,
+};
+use rows_v2::{described_copy, label_gap};
 
 use rune::{
     Color, Cursor, El, LoopSpec, SpringPair, TextStyle, Transition, Tx, col, el, row, text,
@@ -39,14 +52,13 @@ pub(super) const DEVICE_SELECT_WIDTH: f32 = 320.0;
 /// the window's 860 px minimum width).
 const COPY_MIN_WIDTH: f32 = 100.0;
 
-/// A settings page's and split pane's measurements: tonal groups of rows under
-/// section headings. The title, section labels, cards, and fields share one edge
-/// ([`Metrics::edge`]) on each side, where the title bar's actions end too;
-/// row text sits `row_px` inside its card, on the gutter.
+/// The pane title and card edges frame a page. Inside that frame, a
+/// section heading starts above the first row's mark; its actions end
+/// above the row controls. Sheets use the same two edges.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
 pub(super) struct Metrics {
-    /// The text edge inside cards: a row's icon, text, and control.
+    /// The common edge for section labels, row marks and actions.
     pub(super) gutter: f32,
     pub(super) section_gap: f32,
     /// From a section label to its card.
@@ -54,6 +66,10 @@ pub(super) struct Metrics {
     /// A row's text inset inside its card: from the page's edge to the
     /// gutter.
     pub(super) row_px: f32,
+    /// Let a value's hover fill pass its chevron, to put the ink on the rail.
+    pub(super) value_bleed: f32,
+    /// Extra space below a two-line block: Inter's top bearing is larger.
+    pub(super) copy_tail: f32,
     pub(super) row_h: f32,
     pub(super) row_h_described: f32,
     /// Pane header height.
@@ -90,8 +106,10 @@ pub(super) const METRICS: Metrics = Metrics {
     section_gap: 24.0,
     label_gap: 8.0,
     row_px: 16.0,
+    value_bleed: 8.0,
+    copy_tail: 2.0,
     row_h: 44.0,
-    row_h_described: 56.0,
+    row_h_described: 60.0,
     header_h: 56.0,
     sidebar_w: 200.0,
     nav_h: 32.0,
@@ -210,151 +228,17 @@ const _: () = assert!(CAPSULE.inner(CAPSULE.button_inset) == 8.0); // radius.lg
 const _: () = assert!(CAPSULE.text_rail() == METRICS.row_px);
 
 impl Metrics {
-    /// The page's edge: where the pane title, section labels, cards, and
-    /// fields start, and where the header's actions end.
+    /// The page's edge: where the pane title, cards and fields start,
+    /// and where the header's actions end.
     pub(super) const fn edge(self) -> f32 {
         self.gutter - self.row_px
     }
-}
-
-/// A settings page's column of sections, on the page's edge: labels and
-/// cards start on it, and rows' text sits `row_px` inside.
-pub(super) fn page(key: &str) -> El {
-    col().key(key).px(METRICS.edge()).gap(METRICS.section_gap)
 }
 
 /// A page of free-standing content with no cards, on the page's edge as
 /// the title is.
 pub(super) fn bare_page(key: &str) -> El {
     col().key(key).px(METRICS.edge()).gap(METRICS.section_gap)
-}
-
-/// Everything a control needs to paint itself.
-#[derive(Clone, Copy)]
-pub(crate) struct Paint {
-    pub(super) k: &'static Kit,
-    pub(super) hair: f32,
-}
-
-impl Paint {
-    pub(super) fn new(dark: bool, scale: f32) -> Self {
-        Self {
-            k: rune_theme_opencode::kit(dark),
-            hair: 1.0 / scale,
-        }
-    }
-    /// On a pale settings group the switch's white thumb needs an outline
-    /// around its track. Let the kit draw it, including hover and press.
-    pub(super) fn window(dark: bool, scale: f32) -> Self {
-        static LIGHT: std::sync::LazyLock<Kit> = std::sync::LazyLock::new(|| {
-            let mut kit = rune_theme_opencode::kit(false).clone();
-            kit.metrics.switch_look = Some(rune_kit::SwitchLook {
-                track_border: 1.0,
-                track_border_off: kit.c.icon_muted,
-                ..rune_kit::SwitchLook::kit(&kit)
-            });
-            kit
-        });
-        let mut paint = Self::new(dark, scale);
-        if !dark {
-            paint.k = &LIGHT;
-        }
-        paint
-    }
-
-    /// A section label: above its card, on the page's text edge. Screen
-    /// readers move between sections by it.
-    pub(super) fn section_label(self, title: &str) -> El {
-        text(title)
-            .key("header")
-            .role("heading")
-            .level(2)
-            .font(self.title())
-            .color(self.text())
-    }
-    /// Let the taller of the label and its actions set the height. The gap to the
-    /// card belongs below both, including when a translated title wraps.
-    pub(super) fn section_header(self, title: &str, accessory: El) -> El {
-        row()
-            .key("header-row")
-            .gap(8.0)
-            .center_y()
-            .child(self.section_label(title).grow(1.0).shrink().wrap())
-            .child(accessory)
-    }
-    /// The icon sits on the title's first line even when the explanation wraps.
-    pub(super) fn row_icon(self, glyph: &'static rune::Icon) -> El {
-        rune::icon(glyph, METRICS.icon)
-            .key("icon")
-            .mt((self.row_title().line_px() - METRICS.icon) / 2.0 + 1.0)
-            .color(self.k.c.icon_muted)
-            .a11y_hidden()
-    }
-    /// Section and kind detail titles.
-    pub(super) fn title(self) -> TextStyle {
-        self.k.ty.body_medium
-    }
-    /// Pane, setup and sheet titles, and headline stat numbers.
-    #[allow(dead_code)]
-    pub(super) fn display(self) -> TextStyle {
-        DISPLAY
-    }
-    /// A row’s value (value button, borderless select).
-    pub(super) fn label(self) -> TextStyle {
-        self.k.ty.ui_medium.lh(16.0)
-    }
-    /// Row title and sidebar item.
-    #[allow(dead_code)]
-    pub(super) fn row_title(self) -> TextStyle {
-        self.k.ty.ui
-    }
-    /// List item title, capsule title, capsule primary row, and button label.
-    #[allow(dead_code)]
-    pub(super) fn strong(self) -> TextStyle {
-        self.k.ty.ui_medium
-    }
-    /// Row description, note, detail meta, capsule detail and summary, and empty-state hints.
-    #[allow(dead_code)]
-    pub(super) fn description(self) -> TextStyle {
-        DESCRIPTION
-    }
-    /// List item meta, sidebar footer, and compact hints.
-    #[allow(dead_code)]
-    pub(super) fn meta(self) -> TextStyle {
-        self.k.ty.small
-    }
-    /// Timer, elapsed time, and countdown (`ui_medium` with tabular numerals).
-    #[allow(dead_code)]
-    pub(super) fn clock(self) -> TextStyle {
-        self.tabular(self.k.ty.ui_medium)
-    }
-    /// Applies tabular numerals (`'tnum' 1`) so digits changing in place or
-    /// stacked in a column stay aligned.
-    #[allow(dead_code)]
-    pub(super) fn tabular(self, style: TextStyle) -> TextStyle {
-        style.features("'tnum' 1")
-    }
-    pub(super) fn text(self) -> Color {
-        self.k.c.text_base
-    }
-    pub(super) fn muted(self) -> Color {
-        self.k.c.text_muted
-    }
-    pub(super) fn faint(self) -> Color {
-        self.k.c.text_faint
-    }
-    pub(super) fn danger(self) -> Color {
-        self.k.c.danger.fg
-    }
-    pub(super) fn success(self) -> Color {
-        self.k.c.success.fg
-    }
-    pub(super) fn warning(self) -> Color {
-        self.k.c.warning.fg
-    }
-    pub(super) fn accent(self) -> Color {
-        self.k.c.text_accent
-    }
 }
 
 /// A row of a [`card`]: always there, or a slot of rows that folds away.
@@ -388,10 +272,8 @@ pub(super) fn folding<R: Into<CardRow>>(
 
 /// A titled card of rows with hairline separators between them.
 pub(super) fn section(p: Paint, key: &str, title: &str, rows: Vec<impl Into<CardRow>>) -> El {
-    col()
-        .key(key)
-        .gap(METRICS.label_gap)
-        .child(p.section_label(title))
+    section_stack(key, label_gap(p))
+        .child(p.section_label(title).mx(p.heading_inset()))
         .child(card(p, "card", rows))
 }
 
@@ -403,33 +285,8 @@ pub(super) fn section_with(
     accessory: El,
     rows: Vec<impl Into<CardRow>>,
 ) -> El {
-    section_line(p, key, title, accessory, rows, 0.0)
-}
-
-/// A [`section_with`] in a modal, whose label line sits on the modal's text
-/// rail, under its title.
-pub(super) fn modal_section_with(
-    p: Paint,
-    key: &str,
-    title: &str,
-    accessory: El,
-    rows: Vec<impl Into<CardRow>>,
-) -> El {
-    section_line(p, key, title, accessory, rows, METRICS.row_px)
-}
-
-fn section_line(
-    p: Paint,
-    key: &str,
-    title: &str,
-    accessory: El,
-    rows: Vec<impl Into<CardRow>>,
-    inset: f32,
-) -> El {
-    col()
-        .key(key)
-        .gap(METRICS.label_gap)
-        .child(p.section_header(title, accessory).mx(inset))
+    section_stack(key, label_gap(p))
+        .child(p.section_header(title, accessory))
         .child(card(p, "card", rows))
 }
 
@@ -440,21 +297,34 @@ pub(super) fn card(p: Paint, key: &str, rows: Vec<impl Into<CardRow>>) -> El {
 
 /// Group related settings by tone. Elevation belongs to controls and overlays.
 pub(super) fn card_surface(p: Paint, key: &str) -> El {
-    col()
-        .key(key)
-        .fill(p.k.c.layer_01)
-        .radius(p.k.radius.lg)
-        .border(p.hair, p.k.c.border_muted)
+    let surface = if p.rows_v2 {
+        rows_v2::group_surface(p, key)
+    } else {
+        col()
+            .key(key)
+            .fill(tune!(p, group_fill, surface, p.k.c.surface_base))
+            .radius(tune!(p, group_radius, corner, p.k.radius.lg))
+            .border(p.hair, p.k.c.border_muted)
+    };
+    #[cfg(hex_live_knobs)]
+    let surface = surface.data(super::knobs::Part::Group);
+    surface
 }
 
-/// `rows` as a card's children, a separator between each pair.
-fn stack(p: Paint, rows: Vec<CardRow>) -> Vec<El> {
+/// Each divider spans the card. Only the rows inset their contents.
+pub(super) fn stack(p: Paint, rows: Vec<CardRow>) -> Vec<El> {
     let mut children = Vec::new();
     for (index, row) in rows.into_iter().enumerate() {
         match row {
             CardRow::Shown(row) => {
                 children.extend((index > 0).then(|| separator(p, format!("sep{}", index - 1))));
-                children.push(*row);
+                let row = *row;
+                #[cfg(hex_live_knobs)]
+                let row = match row.key_ref() {
+                    Some("tuning") => row.data(super::knobs::Part::Adjustments),
+                    _ => row.data(super::knobs::Part::Row),
+                };
+                children.push(row);
             }
             CardRow::Folding { key, rows } => {
                 let lead =
@@ -486,11 +356,12 @@ pub(super) fn folds() -> Transition {
 }
 
 fn separator(p: Paint, key: String) -> El {
+    // Labs › New settings window: dividers stop on the rows' text rail.
+    let inset = if p.rows_v2 { METRICS.row_px } else { 0.0 };
     el().key(key)
         .h(p.hair)
-        .ml(METRICS.row_px)
-        .mr(METRICS.row_px)
-        .fill(p.k.c.border_muted)
+        .mx(tune!(p, divider, inset))
+        .fill(tune!(p, divider_ink, divider_color, p.k.c.border_muted))
         .a11y_hidden()
 }
 
@@ -534,7 +405,7 @@ pub(super) fn described_row(
     control: El,
 ) -> El {
     let said = description.as_ref().map(|(copy, _)| copy.clone());
-    let description = description.map(|(copy, color)| described_copy(copy, color));
+    let description = description.map(|(copy, color)| described_copy(p, copy, color));
     described(
         copy_row(p, key, None, title, description, control, false),
         said,
@@ -563,6 +434,11 @@ pub(super) fn step_row(
         .grow(1.0)
         .shrink()
         .gap(2.0)
+        .pb(if description.is_some() {
+            METRICS.copy_tail
+        } else {
+            0.0
+        })
         .child(
             text(title)
                 .key("label")
@@ -571,7 +447,7 @@ pub(super) fn step_row(
                 .wrap()
                 .a11y_hidden(),
         )
-        .children(description.map(|copy| described_copy(copy, p.muted())));
+        .children(description.map(|copy| described_copy(p, copy, p.muted())));
     let step = row()
         .key(key)
         .min_h(if description.is_some() {
@@ -594,18 +470,6 @@ pub(super) fn step_row(
         )
         .children(tag.map(|tag| tag.ml(12.0)));
     described(step, description.map(str::to_owned))
-}
-
-/// A row's description line. The row reads it to assistive technology as
-/// its description ([`described`]), so the line itself stays out of the
-/// tree.
-fn described_copy(copy: impl Into<String>, color: Color) -> El {
-    text(copy.into())
-        .key("description")
-        .font(DESCRIPTION)
-        .color(color)
-        .wrap()
-        .a11y_hidden()
 }
 
 /// `row` with `description` as its accessible description.
@@ -639,7 +503,7 @@ pub(super) fn icon_row_tagged(
     control: El,
 ) -> El {
     let said = description.map(str::to_owned);
-    let description = description.map(|copy| described_copy(copy, p.muted()));
+    let description = description.map(|copy| described_copy(p, copy, p.muted()));
     described(
         copy_row_tagged(p, key, Some(glyph), title, tag, description, control, false),
         said,
@@ -656,7 +520,7 @@ pub(super) fn icon_described_row(
     control: El,
 ) -> El {
     let said = description.as_ref().map(|(copy, _)| copy.clone());
-    let description = description.map(|(copy, color)| described_copy(copy, color));
+    let description = description.map(|(copy, color)| described_copy(p, copy, color));
     described(
         copy_row(p, key, Some(glyph), title, description, control, false),
         said,
@@ -685,7 +549,7 @@ pub(super) fn managed_row(
     glyph: Option<&'static rune::Icon>,
     title: &str,
 ) -> El {
-    let switch = managed_switch(p).a11y_hidden();
+    let switch = disabled_row_switch(p);
     let row = match glyph {
         Some(glyph) => icon_row(p, key, glyph, title, Some(super::managed_note()), switch),
         None => setting_row(p, key, title, Some(super::managed_note()), switch),
@@ -693,13 +557,18 @@ pub(super) fn managed_row(
     row.role("switch").checked(false).disabled(true)
 }
 
-/// An off switch that can't be turned on.
-pub(super) fn managed_switch(p: Paint) -> El {
-    rune_kit::Switch::new(false)
+/// OpenCode Desktop's compact switch, shared by rows and standalone controls.
+pub(super) fn switch(on: bool) -> Switch {
+    Switch::new(on).web()
+}
+
+pub(super) fn disabled_row_switch(p: Paint) -> El {
+    switch(false)
         .disabled(true)
         .build(p.k)
         .key("switch")
         .focusable(false)
+        .a11y_hidden()
 }
 
 /// A whole-row switch led by an icon.
@@ -744,19 +613,31 @@ pub(super) fn copy_row_tagged(
     compact: bool,
 ) -> El {
     let m = METRICS;
-    let described = description.is_some();
-    let height = if described && !compact {
-        m.row_h_described
+    let described = description.is_some() && !compact;
+    let glyph = glyph.filter(|_| p.icons && p.icon_rows.is_none_or(|keeps| keeps(key)));
+    let height = if described {
+        tune!(
+            p,
+            described_h,
+            if p.rows_v2 { 0.0 } else { m.row_h_described }
+        )
     } else {
-        m.row_h
+        tune!(p, row_h, if p.rows_v2 { 0.0 } else { m.row_h })
+    };
+    let (py, copy_py, copy_gap, tail) = match (p.rows_v2, compact) {
+        (_, true) => (4.0, 0.0, 0.0, 0.0),
+        (true, false) => rows_v2::ROW_SPACING,
+        // The shortcut's 32 pt hit target fits the same 44 pt line as a select.
+        (false, false) if described => (8.0, 0.0, 2.0, m.copy_tail),
+        (false, false) => (4.0, 0.0, 2.0, 0.0),
     };
     // The row is named by its title, so the title's text stays out of the
     // accessibility tree.
     let title_text = || {
         text(title)
             .key("label")
-            .font(p.row_title())
-            .color(p.text())
+            .font(tune!(p, row_font, row_type, p.row_title()))
+            .color(tune!(p, row_ink, heading_color, p.text()))
             .shrink()
             .min_w(0.0)
             .wrap()
@@ -767,7 +648,13 @@ pub(super) fn copy_row_tagged(
         .w(COPY_MIN_WIDTH)
         .min_w(COPY_MIN_WIDTH)
         .grow(1.0)
-        .gap(if compact { 0.0 } else { 2.0 })
+        .py(copy_py)
+        .gap(if compact {
+            copy_gap
+        } else {
+            tune!(p, row_gap, copy_gap)
+        })
+        .pb(copy_py + tail)
         .child(match tag {
             None => title_text(),
             Some(tag) => row()
@@ -781,24 +668,35 @@ pub(super) fn copy_row_tagged(
     row()
         .key(key)
         .min_h(height)
-        .px(m.row_px)
-        .py(if compact { 4.0 } else { 8.0 })
+        .px(tune!(p, row_px, m.row_px))
+        .py(py)
         .gaps(8.0, 24.0)
         .center_y()
         .justify_between()
         .flex_wrap()
         .radius(p.k.radius.md)
         .label(title)
+        // Settings search's coverage test finds every setting by this id.
+        .test_id(SETTING_ROW)
+        .children((p.landing == Some(key)).then(|| landing_shade(p)))
         .child(match glyph {
             None => copy,
             Some(glyph) => {
+                let size = tune!(p, row_icon, METRICS.icon);
+                let icon_lead = tune!(p, icon_lead, METRICS.icon_lead).max(size);
                 let lead = row()
                     .key("lead")
-                    .w(COPY_MIN_WIDTH + METRICS.icon_lead)
-                    .min_w(COPY_MIN_WIDTH + METRICS.icon_lead)
+                    .w(COPY_MIN_WIDTH + icon_lead)
+                    .min_w(COPY_MIN_WIDTH + icon_lead)
                     .grow(1.0)
-                    .gap(METRICS.icon_lead - METRICS.icon);
-                lead.items_start().child(p.row_icon(glyph)).child(copy)
+                    .gap(icon_lead - size);
+                if p.rows_v2 {
+                    lead.items_start()
+                        .child(rows_v2::row_icon(p, glyph))
+                        .child(copy)
+                } else {
+                    lead.items_start().child(p.row_icon(glyph)).child(copy)
+                }
             }
         })
         .child(control)
@@ -809,7 +707,7 @@ pub(super) fn copy_row_tagged(
 /// assistive technology reads ([`pressable_row`]), so this one stays out of
 /// the tree.
 pub(super) fn row_switch(p: Paint, on: bool) -> El {
-    Switch::new(on)
+    switch(on)
         .build(p.k)
         .key("switch")
         .focusable(false)
@@ -843,11 +741,12 @@ pub(super) fn pressable_row(row: El, on: bool) -> El {
 pub(super) fn segmented(
     p: Paint,
     key: &str,
+    label: &str,
     labels: &[&str],
     selected: usize,
     pick: impl Fn(&mut Ui, usize) + Clone + 'static,
 ) -> El {
-    segmented_tx(p, key, labels, selected, move |ui, index, _| {
+    segmented_tx(p, key, label, labels, selected, move |ui, index, _| {
         pick(ui, index)
     })
 }
@@ -857,16 +756,22 @@ pub(super) fn segmented(
 pub(super) fn segmented_tx(
     p: Paint,
     key: &str,
+    label: &str,
     labels: &[&str],
     selected: usize,
     pick: impl Fn(&mut Ui, usize, &mut Tx) + Clone + 'static,
 ) -> El {
-    SegmentedControl::new(labels, Some(selected))
+    let control = SegmentedControl::new(labels, Some(selected))
+        .label(label)
         .fit()
-        .on_pick(pick)
-        .build(p.k)
-        .key(key)
-        .role("segmented")
+        .on_pick(pick);
+    #[cfg(hex_live_knobs)]
+    let control = control
+        .build(p.segment_kit().as_ref().unwrap_or(p.k))
+        .data(super::knobs::Part::Segmented);
+    #[cfg(not(hex_live_knobs))]
+    let control = control.build(p.k);
+    control.key(key).role("segmented")
 }
 
 /// One choice of a [`select`].
@@ -969,7 +874,7 @@ pub(super) fn select_sized(
             .on_press(press)
             .label(name)
             .a11y_value(label)
-            .mr(-8.0),
+            .mr(-METRICS.value_bleed),
         Some(detail) => detailed_field(p, key, label, detail, open, width)
             .label(name)
             .on_press(press),
@@ -1154,12 +1059,15 @@ pub(super) fn button_enabled(
         ButtonKind::Secondary => ButtonVariant::Neutral,
         ButtonKind::Danger => ButtonVariant::Danger,
     };
-    Button::new(label)
+    let button = Button::new(label)
         .variant(variant)
         .disabled(!enabled)
         .on_press(press)
         .build_push(p.k)
-        .key(key)
+        .key(key);
+    #[cfg(hex_live_knobs)]
+    let button = p.action(button, false);
+    button
 }
 
 /// An icon-only Secondary button the height of [`button`].
@@ -1198,6 +1106,21 @@ pub(super) fn quiet_button(
         .key(key)
 }
 
+/// A hover-revealed Ghost trash button placed to the left of a shortcut's
+/// keycaps. The enclosing row must call `.hover_group()` so hovering or
+/// focusing the row reveals it.
+#[cfg(hex_capture)]
+pub(super) fn clear_shortcut_button(p: Paint, key: &str, press: impl Fn(&mut Ui) + 'static) -> El {
+    rune_kit::IconButton::new(&rune_theme_opencode::icons::TRASH)
+        .variant(rune_kit::IconButtonVariant::Ghost)
+        .control_size(ControlSize::Large)
+        .label(crate::desktop::i18n::tr("Clear shortcut"))
+        .on_press(press)
+        .build(p.k)
+        .group_opacity(0.0, 1.0)
+        .key(key)
+}
+
 /// The type of a row's value: a borderless select's, a [`value_button`]'s.
 pub(super) fn value_font(p: Paint) -> TextStyle {
     p.label()
@@ -1224,7 +1147,7 @@ pub(super) fn value_button(
         .h(24.0)
         .pl(8.0)
         .pr(4.0)
-        .mr(-9.0)
+        .mr(-METRICS.value_bleed)
         .gap(4.0)
         .center_y()
         .radius(p.k.radius.sm)

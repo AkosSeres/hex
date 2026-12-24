@@ -1,8 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{
-    self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, TrySendError,
-};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -12,17 +10,22 @@ use color_eyre::eyre::{Result, eyre};
 use crate::audio::linger::MicrophoneLinger;
 use crate::audio::recording_environment::{CaptureMarker, RecordingEnvironmentController};
 use crate::audio::{CaptureInstant, RecoveringAudioInput, RecoveringAudioInputEvent};
+use crate::dictation::listener_wake::ListenerWake;
 use crate::dictation::{
     CHUNK_GAP_TOLERANCE, ClipSource, DictationCapture, DictationClip, Finish, MAX_PADDED_GAP,
-    POST_RELEASE_TAIL, ReleaseTail, TAIL_DELIVERY_GRACE,
 };
 use crate::suppression::PendingInputEvents;
 use crate::transcription::engine::TranscriptionEngine;
 
 mod bluetooth_policy;
 mod first_audio;
+mod recognition_queue;
+mod tail;
 use bluetooth_policy::BluetoothPolicy;
 use first_audio::FirstAudio;
+pub use recognition_queue::RecognitionAudio;
+use recognition_queue::{RECOGNITION_QUEUE_CAPACITY, RingOnDrop};
+pub use tail::FinishTail;
 
 static POLICY_LISTENERS: Mutex<Vec<Sender<Command>>> = Mutex::new(Vec::new());
 
@@ -36,30 +39,9 @@ pub(crate) fn notify_policy_changed() {
         .retain(|commands| commands.send(Command::ReconcilePolicy).is_ok());
 }
 
-const RECOGNITION_QUEUE_CAPACITY: usize = 64;
-const MAX_RECOGNITION_BACKLOG: Duration = Duration::from_millis(500);
 /// The capture's rate while no input is open: a placeholder, since opening
 /// one starts a capture at the device's own rate.
 const CLOSED_INPUT_SAMPLE_RATE: u32 = 16_000;
-
-pub struct RecognitionAudio {
-    pub samples: Vec<f32>,
-    generation: u64,
-    outstanding_frames: Arc<AtomicU64>,
-}
-
-impl RecognitionAudio {
-    pub fn is_current(&self, generation: u64) -> bool {
-        self.generation == generation
-    }
-}
-
-impl Drop for RecognitionAudio {
-    fn drop(&mut self) {
-        self.outstanding_frames
-            .fetch_sub(self.samples.len() as u64, Ordering::AcqRel);
-    }
-}
 
 #[cfg(hex_capture)]
 use crate::capture_host::{CaptureAudio, CaptureSink, CaptureSinkClosed};
@@ -80,7 +62,7 @@ pub enum DictationAudioEvent {
         /// The kept clip is a recording shortcut's: transcribe and copy it
         /// instead of dropping it. A programmatic clip belongs to its owner's
         /// `/finish`. Still true with `kept` empty once the shortcut's finish
-        /// took the clip ([`DictationAudio::take_kept_hotkey`]).
+        /// took the clip ([`DictationAudio::take_kept_hotkey_for`]).
         keep_hotkey: bool,
     },
     Reopened,
@@ -115,6 +97,9 @@ pub enum LostCapture {
 pub struct DictationAudio {
     commands: Sender<Command>,
     recognition: Receiver<RecognitionAudio>,
+    /// Rung by recognition audio and by the listener's other queues, so its
+    /// wait in [`DictationAudio::recv_ready`] ends for whichever comes first.
+    wake: ListenerWake,
     events: Receiver<DictationAudioEvent>,
     /// Events read early by [`DictationAudio::take_loss`], returned first.
     deferred: Mutex<VecDeque<DictationAudioEvent>>,
@@ -162,6 +147,10 @@ enum Command {
         tail: Duration,
         reply: SyncSender<Finish>,
     },
+    FinishImmediately {
+        at: CaptureInstant,
+        reply: SyncSender<Finish>,
+    },
     Cancel {
         reply: SyncSender<()>,
     },
@@ -179,6 +168,8 @@ enum Command {
         reply: SyncSender<Option<bool>>,
     },
     SetReleaseWhileIdle(bool),
+    /// The next hotkey capture uses remote dictation, so it must not open a local stream.
+    SetHotkeyRemote(bool),
     /// The person demonstrably cannot dictate (the display asleep, the
     /// session locked, or the Mac asleep): a warm microphone released for
     /// that reason closes at once instead of waiting out Labs › Keep mic
@@ -224,12 +215,16 @@ struct Owner {
     recording_environment: RecordingEnvironmentController,
     commands: Receiver<Command>,
     recognition: SyncSender<RecognitionAudio>,
+    /// Declared after `recognition`, so it rings once that sender is gone and
+    /// a waiting listener sees the owner stop at once.
+    recognition_wake: RingOnDrop,
     events: Sender<DictationAudioEvent>,
     state: Arc<State>,
     recognition_overflowed: bool,
     pending_input: PendingInputEvents,
     last_captured_through: Option<CaptureInstant>,
     engine: Option<Arc<TranscriptionEngine>>,
+    hotkey_remote: bool,
     /// When the stream last opened or reopened, while it is open.
     stream_opened_at: Option<Instant>,
     /// The capture pressed while the microphone was released, before its
@@ -280,16 +275,28 @@ impl PendingCapture {
     }
 }
 
+/// What the audio owner shares with its listener's other queues.
+pub struct ListenerQueues {
+    /// Input events the listener has not yet handled.
+    pub pending_input: PendingInputEvents,
+    /// Rung by every queue the listener reads, recognition audio included.
+    pub wake: ListenerWake,
+}
+
 impl DictationAudio {
     pub fn open(
         device_override: Option<&str>,
         selection_revision: u64,
         selected_device: Option<&str>,
         recording_environment: RecordingEnvironmentController,
-        pending_input: PendingInputEvents,
+        listener: ListenerQueues,
         release_while_idle: bool,
         engine: Option<Arc<TranscriptionEngine>>,
     ) -> Result<Self> {
+        let ListenerQueues {
+            pending_input,
+            wake,
+        } = listener;
         let (input, bluetooth_name) = bluetooth_policy::open_initial_input(
             device_override,
             selection_revision,
@@ -311,6 +318,7 @@ impl DictationAudio {
             pending_input,
             release_while_idle,
             engine,
+            wake,
         )
     }
 
@@ -321,6 +329,7 @@ impl DictationAudio {
         pending_input: PendingInputEvents,
         release_while_idle: bool,
         engine: Option<Arc<TranscriptionEngine>>,
+        wake: ListenerWake,
     ) -> Result<Self> {
         let (owner, mut audio) = Owner::new(
             input,
@@ -329,6 +338,7 @@ impl DictationAudio {
             pending_input,
             release_while_idle,
             engine,
+            wake,
         );
         POLICY_LISTENERS
             .lock()
@@ -404,6 +414,10 @@ impl DictationAudio {
         let _ = self.commands.send(Command::ReconcilePolicy);
     }
 
+    pub fn set_hotkey_remote(&self, remote: bool) {
+        let _ = self.commands.send(Command::SetHotkeyRemote(remote));
+    }
+
     pub fn recognition_generation(&self) -> u64 {
         self.state.recognition_generation.load(Ordering::Acquire)
     }
@@ -454,13 +468,16 @@ impl DictationAudio {
     }
 
     pub fn finish(&self, at: CaptureInstant) -> Result<Finish> {
-        self.finish_with_tail(at, Duration::ZERO)
+        self.finish_with_tail(at, FinishTail::After(Duration::ZERO))
     }
 
     /// Finishes at the exact `at` boundary, first waiting a bounded time for
     /// audio through `at + tail` when the capture would be transcribed.
-    pub fn finish_with_tail(&self, at: CaptureInstant, tail: Duration) -> Result<Finish> {
-        self.call(|reply| Command::Finish { at, tail, reply })
+    pub fn finish_with_tail(&self, at: CaptureInstant, tail: FinishTail) -> Result<Finish> {
+        match tail {
+            FinishTail::After(tail) => self.call(|reply| Command::Finish { at, tail, reply }),
+            FinishTail::Immediate => self.call(|reply| Command::FinishImmediately { at, reply }),
+        }
     }
 
     pub fn cancel(&self) -> Result<()> {
@@ -489,31 +506,6 @@ impl DictationAudio {
     /// dropping its sender. `None` when no sink was open.
     pub fn close_capture_sink(&self, through: CaptureInstant) -> Result<Option<CaptureSinkClosed>> {
         self.call(|reply| Command::CloseCaptureSink { through, reply })
-    }
-
-    pub fn recv_timeout(&self, timeout: Duration) -> Result<Option<RecognitionAudio>> {
-        match self.recognition.recv_timeout(timeout) {
-            Ok(audio) => Ok(Some(audio)),
-            Err(RecvTimeoutError::Timeout) => Ok(None),
-            Err(RecvTimeoutError::Disconnected) => Err(eyre!("dictation audio owner stopped")),
-        }
-    }
-
-    /// Waits up to `timeout` for recognition audio, then takes every chunk
-    /// already queued behind it (at most the queue's capacity), so a reader
-    /// that polls once per pass keeps up with the microphone instead of
-    /// letting the backlog overflow into stale chunks.
-    pub fn recv_ready(&self, timeout: Duration) -> Result<Vec<RecognitionAudio>> {
-        let Some(first) = self.recv_timeout(timeout)? else {
-            return Ok(Vec::new());
-        };
-        let mut ready = vec![first];
-        ready.extend(
-            self.recognition
-                .try_iter()
-                .take(RECOGNITION_QUEUE_CAPACITY - 1),
-        );
-        Ok(ready)
     }
 
     /// The loss of the current capture, when its event is still queued: a
@@ -555,8 +547,11 @@ impl DictationAudio {
     /// nothing to finish takes it here, with its own target and context,
     /// before any later start makes that notification stale. The event stays
     /// queued, still reporting the loss, with `keep_hotkey` and no clip.
-    /// Near-silent audio stays in the event, which reports the failure.
-    pub fn take_kept_hotkey(&self) -> Option<DictationClip> {
+    /// Near-silent audio stays in the event for a local capture, which reports
+    /// the failure; for a remote-pinned shortcut (`remote_pinned`) it is kept
+    /// so its model can transcribe the whole clip, as in
+    /// [`DictationClip::is_near_silent_for`].
+    pub fn take_kept_hotkey_for(&self, remote_pinned: bool) -> Option<DictationClip> {
         let generation = self.capture_generation();
         let mut deferred = self
             .deferred
@@ -570,7 +565,9 @@ impl DictationAudio {
                 kept,
                 keep_hotkey: true,
             } if *capture_generation == generation
-                && kept.as_ref().is_some_and(|clip| !clip.is_near_silent()) =>
+                && kept
+                    .as_ref()
+                    .is_some_and(|clip| !clip.is_near_silent_for(remote_pinned)) =>
             {
                 kept.take()
             }
@@ -662,6 +659,7 @@ impl Owner {
         pending_input: PendingInputEvents,
         release_while_idle: bool,
         engine: Option<Arc<TranscriptionEngine>>,
+        wake: ListenerWake,
     ) -> (Self, DictationAudio) {
         let state = Arc::new(State {
             sample_rate: AtomicU64::new(if input.is_open() {
@@ -702,12 +700,14 @@ impl Owner {
             recording_environment,
             commands,
             recognition: recognition_sender,
+            recognition_wake: RingOnDrop(wake.clone()),
             events: event_sender,
             state: state.clone(),
             recognition_overflowed: false,
             pending_input,
             last_captured_through: None,
             engine,
+            hotkey_remote: false,
             stream_opened_at,
             first_audio: FirstAudio::default(),
             discontinuity_at: None,
@@ -718,6 +718,7 @@ impl Owner {
         let audio = DictationAudio {
             commands: command_sender,
             recognition,
+            wake,
             events,
             deferred: Mutex::default(),
             state,
@@ -761,6 +762,7 @@ impl Owner {
 
     fn handle(&mut self, command: Command) -> bool {
         match command {
+            Command::SetHotkeyRemote(remote) => self.hotkey_remote = remote,
             Command::Start { at, kind, reply } => {
                 // Labs › Stop phrase: a new capture listens for the phrase
                 // from its own words.
@@ -824,7 +826,10 @@ impl Owner {
                 let _ = reply.send(became_intentional);
             }
             Command::Finish { at, tail, reply } => {
-                self.finish_capture(at, tail, reply);
+                self.finish_capture(at, FinishTail::After(tail), reply);
+            }
+            Command::FinishImmediately { at, reply } => {
+                self.finish_capture(at, FinishTail::Immediate, reply);
             }
             #[cfg(hex_capture)]
             Command::CancelSpoken { at, reply } => {
@@ -953,59 +958,6 @@ impl Owner {
             let event = self
                 .input
                 .recv_timeout(remaining.min(Duration::from_millis(10)), capture_idle);
-            self.handle_input(event);
-        }
-    }
-
-    /// Waits a bounded time for the release tail
-    /// ([`DictationCapture::release_tail`]): the base tail plus
-    /// [`TAIL_DELIVERY_GRACE`], or the longest tail plus the grace once
-    /// speech grows it. Returns the tail to keep. A stream failure or
-    /// discontinuity inside the tail must not discard the finishing capture,
-    /// so the first such event is returned for handling afterwards.
-    fn drain_tail(
-        &mut self,
-        ended_at: CaptureInstant,
-        tone: Duration,
-    ) -> (Duration, Option<RecoveringAudioInputEvent>) {
-        let started = Instant::now();
-        loop {
-            let state = self.capture.release_tail(ended_at, tone);
-            if let ReleaseTail::Through(tail) = state {
-                if tail > POST_RELEASE_TAIL {
-                    tracing::debug!(
-                        tail_ms = tail.as_millis() as u64,
-                        "speech carried past the release; kept a longer tail"
-                    );
-                }
-                return (tail, None);
-            }
-            let deadline = started + state.bound() + TAIL_DELIVERY_GRACE;
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() || !self.input.is_open() {
-                tracing::debug!("finished before the post-release tail arrived");
-                return (state.bound(), None);
-            }
-            let capture_idle = self.input_idle();
-            let event = self
-                .input
-                .recv_timeout(remaining.min(Duration::from_millis(10)), capture_idle);
-            let continuous = match &event {
-                RecoveringAudioInputEvent::Chunk {
-                    samples,
-                    captured_through,
-                } => self
-                    .chunk_gap(samples.len(), *captured_through)
-                    .is_none_or(|gap| gap <= MAX_PADDED_GAP),
-                RecoveringAudioInputEvent::Timeout => true,
-                _ => false,
-            };
-            if !continuous {
-                tracing::warn!(
-                    "microphone stream changed during the post-release tail; finishing with the audio already captured"
-                );
-                return (state.bound(), Some(event));
-            }
             self.handle_input(event);
         }
     }
@@ -1176,6 +1128,7 @@ impl Owner {
                     }
                 ) && self.capture.is_intentional()
                     && !crate::dictation::screen_vocabulary::awaiting_read()
+                    && !self.hotkey_remote
                     && let Some(engine) = &self.engine
                 {
                     self.capture.begin_stream(engine);
@@ -1328,60 +1281,6 @@ impl Owner {
         self.note_open();
     }
 
-    fn forward_recognition(&mut self, samples: Vec<f32>) {
-        let frames = samples.len() as u64;
-        let max_frames =
-            u64::from(self.sample_rate()) * MAX_RECOGNITION_BACKLOG.as_millis() as u64 / 1_000;
-        let outstanding = self
-            .state
-            .outstanding_recognition_frames
-            .load(Ordering::Acquire);
-        if outstanding.saturating_add(frames) > max_frames {
-            self.overflow_recognition();
-            return;
-        }
-        let audio = RecognitionAudio {
-            samples,
-            generation: self.recognition_generation(),
-            outstanding_frames: self.state.outstanding_recognition_frames.clone(),
-        };
-        self.state
-            .outstanding_recognition_frames
-            .fetch_add(frames, Ordering::AcqRel);
-        match self.recognition.try_send(audio) {
-            Ok(()) => {
-                self.recognition_overflowed = false;
-            }
-            Err(TrySendError::Full(_)) => {
-                self.overflow_recognition();
-            }
-            Err(TrySendError::Disconnected(_)) => {}
-        }
-    }
-
-    fn overflow_recognition(&mut self) {
-        if self.recognition_overflowed {
-            return;
-        }
-        self.next_recognition_generation();
-        self.recognition_overflowed = true;
-    }
-
-    fn recognition_generation(&self) -> u64 {
-        self.state.recognition_generation.load(Ordering::Acquire)
-    }
-
-    /// Starts a new recognition generation. Any earlier overflow belonged to
-    /// the old generation, so the next overflow reports a fresh discontinuity.
-    fn next_recognition_generation(&mut self) -> u64 {
-        let generation = self.recognition_generation().wrapping_add(1);
-        self.state
-            .recognition_generation
-            .store(generation, Ordering::Release);
-        self.recognition_overflowed = false;
-        generation
-    }
-
     fn sample_rate(&self) -> u32 {
         if self.input.is_open() {
             self.input.sample_rate()
@@ -1532,6 +1431,7 @@ impl OwnerForTest {
             PendingInputEvents::default(),
             true,
             None,
+            ListenerWake::default(),
         );
         audio.state.recovering.store(false, Ordering::Release);
         let (reply, started) = mpsc::sync_channel(1);
@@ -1601,6 +1501,7 @@ pub(crate) mod tests {
             PendingInputEvents::default(),
             false,
             None,
+            ListenerWake::default(),
         );
         input.state.recovering.store(false, Ordering::Release);
         (owner, input, samples)
@@ -2239,6 +2140,55 @@ pub(crate) mod tests {
         assert!(clip.iter().all(|sample| *sample < 0.6));
     }
 
+    /// Labs › Stop immediately in Toggle mode: a buffer straddling the press
+    /// still lands its audio up to the press, and nothing after it is kept or
+    /// waited for. Off, the same press keeps its adaptive tail.
+    #[test]
+    fn an_immediate_stop_keeps_a_straddling_buffer_through_the_press_only() {
+        for immediate in [true, false] {
+            let (mut owner, input, samples) = owner_for_test(true);
+            let released = intentional_capture(&mut owner, capture_time());
+            let pressed = released + Duration::from_millis(50);
+            // 100 ms delivered late: 50 ms said before the press, 50 ms after.
+            let mut straddling = vec![0.5; 2_400];
+            straddling.extend([0.75; 2_400]);
+            samples
+                .send((straddling, released + Duration::from_millis(100)))
+                .unwrap();
+            for through_ms in [200, 300, 400] {
+                let through = released + Duration::from_millis(through_ms);
+                samples.send((vec![0.75; 4_800], through)).unwrap();
+            }
+            let started = Instant::now();
+            let finish = if immediate {
+                control(&mut owner, |reply| Command::FinishImmediately {
+                    at: pressed,
+                    reply,
+                })
+            } else {
+                finish_after(&mut owner, pressed, POST_RELEASE_TAIL)
+            };
+            let waited = started.elapsed();
+            let Finish::Transcribe(clip) = finish else {
+                panic!("immediate={immediate}: expected transcription");
+            };
+            assert!(!input.is_recording());
+            let duration = clip.duration_ms();
+            let clip = clip.into_transcription_samples();
+            if immediate {
+                // 10 ms pre-roll, 400 ms held, and the 50 ms before the press.
+                assert_eq!(duration, 460);
+                assert!((clip[clip.len() - 400] - 0.5).abs() < 0.05);
+                assert!(clip.iter().all(|sample| *sample < 0.6));
+                assert!(waited < POST_RELEASE_TAIL, "{waited:?}");
+            } else {
+                // The 200 ms tail past the press, which holds what came after it.
+                assert!(duration >= 660, "{duration}");
+                assert!(clip.iter().any(|sample| *sample > 0.7));
+            }
+        }
+    }
+
     #[test]
     fn a_short_microphone_gap_is_filled_with_silence_instead_of_failing_the_capture() {
         // #619: a Bluetooth stream skips ~140 ms while the shortcut is held.
@@ -2457,6 +2407,43 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_idle_reader_wakes_for_other_work_and_for_the_owner_stopping() {
+        // #4021: with the microphone released no audio comes, so a press or
+        // a finished job queued elsewhere must end the wait, not its timeout.
+        const LONG: Duration = Duration::from_secs(10);
+        let (owner, input, _samples) = owner_for_test(false);
+        let wake = input.wake.clone();
+        let started = Instant::now();
+        let ringer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(5));
+            wake.ring();
+        });
+        assert!(input.recv_ready(LONG).unwrap().is_empty());
+        assert!(started.elapsed() < LONG);
+        ringer.join().unwrap();
+
+        // A ring already pending (queued after the listener drained that
+        // queue, before it slept) returns at once.
+        input.wake.ring();
+        assert!(input.recv_ready(LONG).unwrap().is_empty());
+        assert!(started.elapsed() < LONG);
+
+        // Audio taken without waiting consumes its ring, so the next pass
+        // waits again instead of returning at once with nothing.
+        let (mut open_owner, open_input, _open_samples) = owner_for_test(true);
+        open_owner.handle_input(RecoveringAudioInputEvent::Chunk {
+            samples: vec![0.25; 480],
+            captured_through: capture_time() + Duration::from_millis(10),
+        });
+        assert_eq!(open_input.recv_ready(LONG).unwrap().len(), 1);
+        assert!(!open_input.wake.wait(Duration::ZERO));
+
+        drop(owner);
+        assert!(input.recv_ready(LONG).is_err());
+        assert!(started.elapsed() < LONG);
+    }
+
+    #[test]
     fn startup_microphone_failure_keeps_audio_owner_alive() {
         let device = "Hex nonexistent microphone for startup recovery test";
         let input = DictationAudio::with_input(
@@ -2466,6 +2453,7 @@ pub(crate) mod tests {
             PendingInputEvents::default(),
             false,
             None,
+            ListenerWake::default(),
         )
         .expect("a missing microphone should enter recovery, not stop the listener");
 
@@ -2516,6 +2504,7 @@ pub(crate) mod tests {
                 pending_input,
                 false,
                 None,
+                ListenerWake::default(),
             )
             .unwrap();
             assert!(input.start(capture_time()).unwrap());
@@ -2638,6 +2627,7 @@ pub(crate) mod tests {
             PendingInputEvents::default(),
             false,
             None,
+            ListenerWake::default(),
         )
         .unwrap();
         assert!(!input.start(capture_time()).unwrap());
@@ -2910,13 +2900,18 @@ pub(crate) mod tests {
         }));
         assert!(matches!(finished.recv().unwrap(), Finish::Discard));
 
-        let clip = input.take_kept_hotkey().expect("the shortcut's kept clip");
+        let clip = input
+            .take_kept_hotkey_for(false)
+            .expect("the shortcut's kept clip");
         assert!(
             (295..=305).contains(&clip.duration_ms()),
             "{}",
             clip.duration_ms()
         );
-        assert!(input.take_kept_hotkey().is_none(), "taken only once");
+        assert!(
+            input.take_kept_hotkey_for(false).is_none(),
+            "taken only once"
+        );
         assert!(
             input
                 .take_loss()

@@ -48,6 +48,26 @@ pub fn meeting_microphone_mute() -> bool {
     feature_on(Feature::MeetingMicrophoneMute)
 }
 
+/// A meeting recording can pause from its capsule without ending: both
+/// tracks keep their packets' length and go silent until Resume (macOS; read
+/// as each packet reaches its track, so turning the lab off resumes at once).
+pub fn meeting_pause() -> bool {
+    feature_on(Feature::MeetingPause)
+}
+
+/// `hex meetings import` hands an audio file to the running Hex (macOS; read
+/// when the command arrives).
+pub fn meeting_import_cli() -> bool {
+    feature_on(Feature::MeetingImportCli)
+}
+
+/// While a meeting records, a dictation's capture leaves the microphone out
+/// of the meeting's track (macOS and Windows; read as each microphone packet
+/// reaches the track, so turning the lab off restores audio at once).
+pub fn meeting_exclude_dictation() -> bool {
+    feature_on(Feature::MeetingExcludeDictation)
+}
+
 /// Labs › Meeting shortcut: start or stop recording a meeting with
 /// `meetings.hotkey` (every OS; read where the shortcut is activated and at
 /// the meeting controller).
@@ -329,6 +349,14 @@ pub fn tap_or_hold() -> bool {
     feature_on(Feature::TapOrHold)
 }
 
+/// In Toggle mode, the press that stops a capture keeps audio only through
+/// itself, without waiting for a release tail (macOS; read at each press
+/// that stops a locked capture).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn toggle_stop_immediately() -> bool {
+    feature_on(Feature::ToggleStopImmediately)
+}
+
 /// Double-tap shortcut mode accepts a shortcut without a key, such as
 /// Option, Globe, or ⌃⌥ (macOS; read as each shortcut machine is
 /// configured).
@@ -418,6 +446,19 @@ pub fn skip_pauses() -> bool {
 /// the History pane reads the saved setting).
 pub fn keep_recordings() -> bool {
     feature_on(Feature::KeepRecordings)
+}
+
+/// How many dictations keep their audio while Labs › Keep recordings is on
+/// (`labs.dictation_audio_max_count`; read at each History prune). `None`
+/// leaves only the recordings' byte cap.
+pub fn dictation_audio_max_count() -> Option<usize> {
+    if !keep_recordings() {
+        return None;
+    }
+    match DICTATION_AUDIO_MAX_COUNT.load(Ordering::Acquire) {
+        0 => None,
+        count => usize::try_from(count).ok(),
+    }
 }
 
 /// The menu-bar icon is hidden while nothing records (macOS; read each
@@ -598,27 +639,67 @@ pub fn annotate_pointer_screen() -> bool {
     feature_on(Feature::AnnotatePointerScreen)
 }
 
-/// The screenshot shortcut takes an area or a window (macOS; read by the
-/// session tap on each key press, so nothing runs while it is off).
+/// The capture toolbar shortcut opens capture, and the direct area/window
+/// shortcuts capture at once (macOS; read by the session tap on each key
+/// press, so nothing runs while it is off).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn screenshots() -> bool {
     feature_on(Feature::Screenshots)
 }
 
-/// Labs › Auto-close screenshot cards: a screenshot card left alone closes
-/// by itself (macOS; read on every poll of the cards, so turning it off
-/// keeps every card from then on).
+/// Labs › Screen recording: independent screen recording, needing neither
+/// Annotate nor Labs › Screenshots (macOS, Windows and Linux capture builds;
+/// read where recording starts and stops, in the toolbar, and by settings
+/// pages and shortcuts).
+#[cfg_attr(not(hex_capture), allow(dead_code))]
+pub fn screen_recording() -> bool {
+    feature_on(Feature::ScreenRecording)
+}
+
+/// Whether a screenshot card left alone closes by itself (macOS; read on
+/// every poll of the cards, so turning it off keeps every card from then
+/// on). Dev builds fold it into Labs › Screenshots as
+/// `screenshots.auto_close`, on by default; stable keeps Labs › Auto-close
+/// screenshot cards, off by default like every lab.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn screenshot_auto_close() -> bool {
-    feature_on(Feature::ScreenshotAutoClose)
+    if Feature::ScreenshotAutoClose.card_owner() == Feature::Screenshots {
+        crate::app_settings::screenshot_settings().auto_close
+    } else {
+        feature_on(Feature::ScreenshotAutoClose)
+    }
+}
+
+/// Labs › Close editor after copy: a successful Copy in the still
+/// screenshot editor closes it and dismisses its card (macOS; read as each
+/// copy lands). Needs Labs › Screenshots, which owns the editor and cards.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn screenshot_copy_closes() -> bool {
+    screenshots() && feature_on(Feature::ScreenshotCopyCloses)
+}
+
+/// Labs › Draw with Shift alone: holding Shift alone during a HUD screen
+/// recording draws timed ink as the pointer moves, without a click (macOS;
+/// read as the recording overlay publishes each scene). Needs Labs ›
+/// Screenshots, which owns the recording HUD.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn recording_shift_ink() -> bool {
+    screenshots() && feature_on(Feature::RecordingShiftInk)
 }
 
 /// Labs › Unified capture: one capture bar for screenshots and recordings,
-/// a finer crosshair, Shift to annotate, and a Trash target for cards (macOS).
-/// Needs Labs › Screenshots, which owns the picker, shortcuts, and cards.
+/// a finer crosshair, and Shift to annotate (macOS).
+/// Needs Labs › Screenshots, which owns the picker, shortcuts, and cards; a
+/// dev build carries it with Screenshots alone, while a stable build keeps its
+/// saved switch independent.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn unified_capture() -> bool {
-    feature_on(Feature::UnifiedCapture) && screenshots()
+    screenshots() && unified_picker(feature_on(Feature::UnifiedCapture))
+}
+
+/// The picker and its shortcut must agree without changing the stable preference.
+pub(crate) fn unified_picker(saved: bool) -> bool {
+    saved || crate::dev_build::is_dev_build()
 }
 
 /// Annotate's rolling 15 s display replay buffer (`SCClipBufferingOutput`,
@@ -661,6 +742,20 @@ pub fn dictation_menu() -> bool {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn calendar_menu() -> bool {
     feature_on(Feature::CalendarMenu)
+}
+
+/// Calendar invitations the user hasn't answered don't count as meetings
+/// (macOS; read at each calendar read).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn hide_unanswered_invites() -> bool {
+    feature_on(Feature::HideUnansweredInvites)
+}
+
+/// Google Meet calls joined from Hex name the calendar's Google account
+/// (macOS; read each time a call is opened).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn meet_calendar_account() -> bool {
+    feature_on(Feature::MeetCalendarAccount)
 }
 
 /// A physical Caps Lock press starts and stops dictation, and its light
@@ -774,6 +869,14 @@ pub fn signature_same_line() -> bool {
     SIGNATURE_SAME_LINE.load(Ordering::Acquire)
 }
 
+/// Labs › Translate: whether the translate gate is on for this process
+/// (macOS, where Translate is available; read by the translation runtime and
+/// shortcut capture).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn translate() -> bool {
+    feature_on(Feature::Translate)
+}
+
 /// Labs › Clipboard phrase: a spoken phrase inside a normal dictation becomes
 /// the clipboard's text in double quotes before it is pasted, kept in
 /// History, and remembered for Paste Last (every OS; read as each output
@@ -821,6 +924,20 @@ pub fn dictation_style() -> Option<crate::app_settings::DictationStyle> {
 pub fn caps_lock_slow_blink() -> bool {
     ensure_loaded();
     CAPS_LOCK_SLOW_BLINK.load(Ordering::Acquire)
+}
+
+/// Labs › Read text from screen: read text from the focused window
+/// screenshot locally and add it as dictation context (every OS; read as each
+/// dictation capture starts).
+pub fn local_ocr() -> bool {
+    feature_on(Feature::LocalOcr)
+}
+
+/// A proxy that answers 407 with Negotiate or NTLM gets the signed-in
+/// Windows user's sign-in (Windows; read as each proxy connection opens).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn windows_proxy_sign_in() -> bool {
+    feature_on(Feature::WindowsProxySignIn)
 }
 
 /// A service running in the default WSL distribution is used ahead of a

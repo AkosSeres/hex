@@ -184,6 +184,26 @@ pub enum MeetingsCommand {
         #[command(flatten)]
         output: crate::control::cli::Output,
     },
+    /// Mute the recording meeting's microphone; the call's audio keeps
+    /// recording (macOS; Labs › Mute the microphone while recording).
+    /// Exits 1 when nothing is recording or the lab is off.
+    Mute {
+        /// Only this meeting (the id `hex status --json` prints); another
+        /// meeting recording is left as it is and the command exits 1.
+        #[arg(long)]
+        id: Option<String>,
+        #[command(flatten)]
+        output: crate::control::cli::Output,
+    },
+    /// Bring the recording meeting's microphone back (macOS; Labs › Mute
+    /// the microphone while recording).
+    Unmute {
+        /// Only this meeting (the id `hex status --json` prints).
+        #[arg(long)]
+        id: Option<String>,
+        #[command(flatten)]
+        output: crate::control::cli::Output,
+    },
     /// Copy the last meeting's transcript to the clipboard.
     CopyLast {
         #[command(flatten)]
@@ -221,6 +241,23 @@ pub enum MeetingsCommand {
     RestoreTranscript {
         /// The exact id `hex meetings list --json` prints.
         id: String,
+        #[command(flatten)]
+        output: crate::control::cli::Output,
+    },
+    /// Import an audio file as a meeting in the running Hex, as Meetings ›
+    /// Import audio… does: transcribed, summarized, and exported (macOS;
+    /// Labs › Import audio from the command line). Answers with the new
+    /// meeting's id once the import is under way.
+    Import {
+        /// A WAV, M4A, MP3, AIFF, or CAF file.
+        file: std::path::PathBuf,
+        /// Name the meeting (default: the file's name).
+        #[arg(long)]
+        title: Option<String>,
+        /// When the meeting started, such as `2026-12-17T09:30` (local time),
+        /// RFC 3339, or epoch ms (default: the file's creation time).
+        #[arg(long, value_name = "TIME")]
+        started_at: Option<String>,
         #[command(flatten)]
         output: crate::control::cli::Output,
     },
@@ -879,12 +916,13 @@ fn meetings_to(
         // `main` sends these to the running Hex.
         MeetingsCommand::Record { .. }
         | MeetingsCommand::Stop { .. }
+        | MeetingsCommand::Mute { .. }
+        | MeetingsCommand::Unmute { .. }
         | MeetingsCommand::CopyLast { .. }
         | MeetingsCommand::Delete { .. }
         | MeetingsCommand::Retranscribe { .. }
-        | MeetingsCommand::RestoreTranscript { .. } => {
-            Err(eyre!("this command needs the running Hex"))
-        }
+        | MeetingsCommand::RestoreTranscript { .. }
+        | MeetingsCommand::Import { .. } => Err(eyre!("this command needs the running Hex")),
     }
 }
 

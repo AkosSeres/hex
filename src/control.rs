@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::app_settings::{RemoteReadiness, RemoteTranscriptionBackend, RemoteUseFor};
 use crate::dictation::vocabulary::{self, VocabularyEntry};
 
 /// The wire version of [`ControlRequest`] and [`ControlResponse`]. A change
@@ -92,7 +93,8 @@ pub enum ControlCommand {
     },
     Dictation {
         action: CaptureAction,
-        /// `stop` only: answer with the transcript instead of pasting it.
+        /// `start` (macOS) and `stop`: answer with the transcript instead
+        /// of pasting it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         print: bool,
         /// `start` and `toggle` only: the dictation this starts pastes the
@@ -129,6 +131,16 @@ pub enum ControlCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
     },
+    /// Labs › Mute the microphone while recording (macOS): leave the
+    /// recording meeting's microphone out (`muted`) or bring it back; the
+    /// call's audio keeps recording. With `id`, only that meeting: another
+    /// one recording answers `meeting-mismatch`. Nothing recording answers
+    /// `not-recording`.
+    MeetingMicrophone {
+        muted: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
     MeetingCopyLast,
     /// Move a finished meeting to the Trash, as the Meetings pane's Delete
     /// does: its exported Markdown and notes file, then its recording folder.
@@ -151,6 +163,18 @@ pub enum ControlCommand {
     /// Swap meeting `id`'s transcript with the one Transcribe again replaced.
     MeetingRestoreTranscript {
         id: String,
+    },
+    /// Labs › Import audio from the command line (macOS): import the audio
+    /// file at absolute `path` as a meeting, as Meetings › Import audio…
+    /// does. Answers with the new meeting's id once the import is under way.
+    MeetingImport {
+        path: std::path::PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// Where the meeting sits in the list, in Unix milliseconds; the
+        /// moment of import when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        started_at_ms: Option<u64>,
     },
     SettingsGet {
         #[serde(default)]
@@ -282,7 +306,8 @@ pub enum ControlReply {
     ScrawlCaptureRoute {
         explanation: String,
     },
-    /// `hex dictation stop --print` or `hex transcribe`: the transcript.
+    /// `hex dictation start|stop --print` or `hex transcribe`: the
+    /// transcript.
     Transcript {
         text: String,
     },
@@ -492,24 +517,25 @@ impl ControlError {
     }
 }
 
-/// How long `hex dictation stop --print` waits for its transcript.
-pub const PRINT_WAIT: Duration = Duration::from_secs(60);
-/// How long `hex dictation start --print` waits for its dictation to end.
+/// How long `hex dictation start --print` waits for its recording to end
+/// (its recording cap). A printing stop has no fixed deadline.
 pub const PRINT_START_WAIT: Duration = Duration::from_secs(31 * 60);
 /// How long the app may take to carry out any other control command.
 const CONTROL_DEADLINE: Duration = Duration::from_secs(10);
 
 impl ControlCommand {
-    /// How long a transport waits for the app's answer to this command.
-    pub fn deadline(&self) -> Duration {
+    /// How long a transport waits for the app's answer to this command. None
+    /// waits until the transcript, a cancelled/failed dictation, or a dropped
+    /// reply; a printing start keeps its recording bound.
+    pub fn deadline(&self) -> Option<Duration> {
         match self {
             Self::Dictation {
                 action: CaptureAction::Start,
                 print: true,
                 ..
-            } => PRINT_START_WAIT + Duration::from_secs(5),
-            Self::Dictation { print: true, .. } => PRINT_WAIT + Duration::from_secs(5),
-            _ => CONTROL_DEADLINE,
+            } => Some(PRINT_START_WAIT + Duration::from_secs(5)),
+            Self::Dictation { print: true, .. } => None,
+            _ => Some(CONTROL_DEADLINE),
         }
     }
 }
@@ -521,7 +547,7 @@ impl ControlCommand {
 pub enum PrintedTranscript {
     Text(String),
     NoSpeech,
-    /// The recording was cancelled before it finished.
+    /// The dictation was cancelled before delivery.
     Cancelled,
     /// The Linux and Windows listeners stop by themselves without a recording.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -533,24 +559,50 @@ pub enum PrintedTranscript {
 /// One transcript can answer more than one command: a `stop --print` of a
 /// print-only dictation joins the start's reply.
 #[derive(Clone, Debug)]
-pub struct PrintReply(Vec<SyncSender<PrintedTranscript>>);
+pub enum PrintReply {
+    Commands(Vec<SyncSender<PrintedTranscript>>),
+    /// A private capture. A concurrent `stop --print` must not receive it.
+    #[cfg(target_os = "macos")]
+    Translation(u64),
+}
 
 impl PrintReply {
     pub fn channel() -> (Self, Receiver<PrintedTranscript>) {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        (Self(vec![sender]), receiver)
+        (Self::Commands(vec![sender]), receiver)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn is_translation(&self) -> bool {
+        matches!(self, Self::Translation(_))
     }
 
     /// Answers both this reply's command and `other`'s with one transcript.
-    pub fn join(mut self, other: Self) -> Self {
-        self.0.extend(other.0);
-        self
+    pub fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Commands(mut replies), Self::Commands(extra)) => {
+                replies.extend(extra);
+                Self::Commands(replies)
+            }
+            #[cfg(target_os = "macos")]
+            (private @ Self::Translation(_), command)
+            | (command, private @ Self::Translation(_)) => {
+                command.send(PrintedTranscript::NotRecording);
+                private
+            }
+        }
     }
 
     /// Answers every waiting command; one that gave up is not told.
     pub fn send(self, transcript: PrintedTranscript) {
-        for reply in self.0 {
-            let _ = reply.send(transcript.clone());
+        match self {
+            Self::Commands(replies) => {
+                for reply in replies {
+                    let _ = reply.send(transcript.clone());
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Self::Translation(id) => crate::translate::transcript(id, transcript),
         }
     }
 }
@@ -564,10 +616,19 @@ impl PartialEq for PrintReply {
 
 impl Eq for PrintReply {}
 
-/// Waits up to `wait` for a printing stop's transcript. A dropped reply
-/// means the dictation was cancelled or failed before it had text.
-pub fn await_printed(receiver: &Receiver<PrintedTranscript>, wait: Duration) -> ControlReply {
-    match receiver.recv_timeout(wait) {
+/// Waits up to `wait` for a printing stop's transcript, or until the reply
+/// arrives when there is no deadline (a remote request may take as long as
+/// its provider needs). A dropped reply means the dictation was cancelled or
+/// failed before it had text.
+pub fn await_printed(
+    receiver: &Receiver<PrintedTranscript>,
+    wait: Option<Duration>,
+) -> ControlReply {
+    let received = match wait {
+        Some(wait) => receiver.recv_timeout(wait),
+        None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+    };
+    match received {
         Ok(PrintedTranscript::Text(text)) => ControlReply::Transcript { text },
         Ok(PrintedTranscript::NoSpeech) => {
             ControlReply::error("no-speech", "no speech was recorded; nothing to print")
@@ -584,10 +645,13 @@ pub fn await_printed(receiver: &Receiver<PrintedTranscript>, wait: Duration) -> 
         }
         Err(RecvTimeoutError::Timeout) => ControlReply::error(
             "failed",
-            format!(
-                "no transcript within {} s; nothing was printed or pasted",
-                wait.as_secs()
-            ),
+            match wait {
+                Some(wait) => format!(
+                    "no transcript within {} s; nothing was printed or pasted",
+                    wait.as_secs()
+                ),
+                None => "no transcript arrived; nothing was printed or pasted".to_owned(),
+            },
         ),
         Err(RecvTimeoutError::Disconnected) => ControlReply::error(
             "failed",
@@ -718,6 +782,19 @@ pub struct StatusReport {
     /// A command for one it can't do answers `unsupported`.
     #[serde(default)]
     pub capabilities: std::collections::BTreeMap<String, bool>,
+    /// Remote Dictation state when Labs › Remote dictation is available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteStatusReport>,
+}
+
+/// The selected remote backend, model, readiness, and explicit use_for routes
+/// when Labs › Remote dictation is available.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct RemoteStatusReport {
+    pub backend: RemoteTranscriptionBackend,
+    pub model: Option<String>,
+    pub readiness: RemoteReadiness,
+    pub use_for: RemoteUseFor,
 }
 
 /// `StatusReport::update` for an updater status.
@@ -827,6 +904,10 @@ pub struct MeetingReport {
     /// much of the recording the final transcript has covered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcription: Option<TranscriptionProgress>,
+    /// While recording or stopping with Labs › Mute the microphone while
+    /// recording on (macOS): whether the meeting's microphone is muted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub microphone_muted: Option<bool>,
 }
 
 /// The audio a meeting's final transcript has covered, out of what it reads
@@ -1538,13 +1619,22 @@ mod tests {
         std::fs::remove_dir_all(models).unwrap();
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_printing_stop_cannot_read_a_translation() {
+        let (stop, receiver) = PrintReply::channel();
+        let destination = PrintReply::Translation(17).join(stop);
+        assert!(matches!(destination, PrintReply::Translation(17)));
+        assert_eq!(receiver.try_recv(), Ok(PrintedTranscript::NotRecording));
+    }
+
     #[test]
     fn a_printing_stop_answers_through_its_reply_channel() {
         let wait = Duration::from_millis(50);
         let (reply, printed) = PrintReply::channel();
         reply.send(PrintedTranscript::Text("Ship it.".into()));
         assert_eq!(
-            await_printed(&printed, wait),
+            await_printed(&printed, Some(wait)),
             ControlReply::Transcript {
                 text: "Ship it.".into()
             }
@@ -1552,19 +1642,19 @@ mod tests {
         let (reply, printed) = PrintReply::channel();
         reply.send(PrintedTranscript::NoSpeech);
         assert!(matches!(
-            await_printed(&printed, wait),
+            await_printed(&printed, Some(wait)),
             ControlReply::Error { code, .. } if code == "no-speech"
         ));
         // A dictation cancelled or failed before it had text drops the reply.
         let (reply, printed) = PrintReply::channel();
         drop(reply);
         assert!(matches!(
-            await_printed(&printed, wait),
+            await_printed(&printed, Some(wait)),
             ControlReply::Error { code, .. } if code == "failed"
         ));
         let (_reply, printed) = PrintReply::channel();
         assert!(matches!(
-            await_printed(&printed, wait),
+            await_printed(&printed, Some(wait)),
             ControlReply::Error { code, .. } if code == "failed"
         ));
         // A joined reply answers every waiting command with one transcript.
@@ -1575,7 +1665,7 @@ mod tests {
             .send(PrintedTranscript::Text("Ship it.".into()));
         for printed in [&started, &stopped] {
             assert_eq!(
-                await_printed(printed, wait),
+                await_printed(printed, Some(wait)),
                 ControlReply::Transcript {
                     text: "Ship it.".into()
                 }
@@ -1589,7 +1679,9 @@ mod tests {
         assert!(check_flags(CaptureAction::Cancel, true, false, false).is_err());
         assert!(check_flags(CaptureAction::Toggle, false, true, false).is_ok());
         assert!(check_flags(CaptureAction::Stop, false, true, false).is_err());
-        // A printing start waits for the dictation, not for a paste.
+        // A printing start waits for the dictation, not for a paste. A
+        // printing stop has no deadline: a remote request may take as long
+        // as the provider needs.
         assert_eq!(
             ControlCommand::Dictation {
                 action: CaptureAction::Start,
@@ -1598,7 +1690,7 @@ mod tests {
                 mic: None,
             }
             .deadline(),
-            PRINT_START_WAIT + Duration::from_secs(5)
+            Some(PRINT_START_WAIT + Duration::from_secs(5))
         );
         assert_eq!(
             ControlCommand::Dictation {
@@ -1608,7 +1700,7 @@ mod tests {
                 mic: None,
             }
             .deadline(),
-            PRINT_WAIT + Duration::from_secs(5)
+            None
         );
         assert_eq!(
             serde_json::from_str::<ControlRequest>(&format!(
@@ -1752,6 +1844,14 @@ mod tests {
             ControlCommand::MeetingStop {
                 id: Some("1790000500000-1002".into()),
             },
+            ControlCommand::MeetingMicrophone {
+                muted: true,
+                id: None,
+            },
+            ControlCommand::MeetingMicrophone {
+                muted: false,
+                id: Some("1790000500000-1002".into()),
+            },
             ControlCommand::MeetingCopyLast,
             ControlCommand::MeetingDelete {
                 id: "1790000500000-1002".into(),
@@ -1765,6 +1865,11 @@ mod tests {
             },
             ControlCommand::MeetingRestoreTranscript {
                 id: "1790000500000-1002".into(),
+            },
+            ControlCommand::MeetingImport {
+                path: "/Users/someone/Recordings/standup.m4a".into(),
+                title: Some("Weekly standup".into()),
+                started_at_ms: Some(1_790_000_500_000),
             },
             ControlCommand::SettingsGet { key: None },
             ControlCommand::SettingsSet {

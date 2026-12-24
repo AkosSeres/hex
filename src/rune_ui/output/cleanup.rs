@@ -4,7 +4,9 @@
 use rune::{El, row, text};
 
 use super::super::Ui;
-use super::super::controls::{DESCRIPTION, METRICS, Paint, icon_row, icon_toggle_row};
+use super::super::controls::{
+    DESCRIPTION, METRICS, Paint, disabled_row_switch, icon_row, icon_toggle_row,
+};
 use super::super::icons::ERASER;
 use super::section;
 use crate::desktop::i18n::{tr, tr_fill};
@@ -16,6 +18,9 @@ use crate::desktop::i18n::{tr, tr_fill};
 /// a mode's own) reaches it; so does Auto on a model that reports the
 /// language it heard, for the dictations it heard as English.
 fn blocked_reason(settings: &crate::app_settings::AppSettings) -> Option<String> {
+    if crate::app_settings::remote_transcription_enabled(settings) {
+        return Some(tr("Clean up what I say only runs with local dictation").to_owned());
+    }
     if crate::app_settings::clean_up_may_run(settings) {
         return None;
     }
@@ -59,12 +64,7 @@ pub(super) fn clean_up_what_i_say(ui: &Ui, p: Paint) -> El {
         );
         return section(p, "clean-up-output", tr("Cleanup"), vec![toggle]);
     };
-    let switch = rune_kit::Switch::new(false)
-        .disabled(true)
-        .build(p.k)
-        .key("switch")
-        .focusable(false)
-        .a11y_hidden();
+    let switch = disabled_row_switch(p);
     let blocked = icon_row(
         p,
         "clean-up-what-i-say",

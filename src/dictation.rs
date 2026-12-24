@@ -1,5 +1,7 @@
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod apple_cleanup;
+#[allow(dead_code)]
+pub(crate) mod attachment;
 #[cfg(target_os = "macos")]
 pub(crate) mod audio;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -27,12 +29,16 @@ mod environment;
 pub(crate) mod filler_words;
 pub(crate) mod indicator;
 pub(crate) mod italian_cleanup;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) mod listener_wake;
 pub(crate) mod live_text;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) mod modes;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod neutral_voice;
 mod numbers;
+pub(crate) mod ocr;
+pub(crate) mod ocr_capture;
 mod opening_head;
 pub(crate) mod paste_last;
 #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
@@ -42,11 +48,13 @@ pub(crate) mod processor;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod prompt_rewrite;
 mod release_tail;
+pub(crate) mod repeats;
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub(crate) mod screen_vocabulary;
 pub(crate) mod service;
 pub(crate) mod short_terms;
 pub(crate) mod signature;
+mod silence_gate;
 pub(crate) mod sound_alike;
 pub(crate) mod spoken_formatting;
 pub(crate) mod spoken_symbols;
@@ -76,6 +84,9 @@ pub use release_tail::ReleaseTail;
 #[cfg(not(target_os = "macos"))]
 pub use release_tail::ReleaseWait;
 use release_tail::VoiceTrack;
+#[cfg(test)]
+use silence_gate::longest_run_windows;
+use silence_gate::{LevelGate, loudest_window_dbfs};
 pub use streaming_resampler::StreamingResampler;
 
 #[cfg(target_os = "macos")]
@@ -394,16 +405,32 @@ impl DictationClip {
         !released.is_empty() && released.iter().all(|&sample| sample == 0.0)
     }
 
+    /// Whether the clip's live stream showed words while recording.
+    fn live_text_heard_words(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(|stream| stream.heard_words())
+    }
+
     /// Whether the capture holds no speech worth transcribing: its loudest
     /// window stays below the fixed threshold with no sustained run over the
     /// clip's own noise floor, or, once the speech detector is installed, the
     /// detector finds no speech in it (a key click, the start tone, a noisy
     /// room, or a microphone turned down too far). A quiet clip that only
     /// passed the relative path also needs the detector to confirm speech;
-    /// without one, it is discarded as before. Such a capture is discarded
-    /// quietly, with no tone or note; the log has the measured level, noise
-    /// floor, relative threshold, and run length.
-    pub fn is_near_silent(&self) -> bool {
+    /// without one, it is discarded as before. A detector's "no speech" is
+    /// overruled when the live stream already showed words (#4084), or when a
+    /// second of the clip is voiced over a raised steady background such as a
+    /// fan (#4284); a stock phrase decoded from such a clip is dropped. Such a
+    /// capture is discarded quietly, with no tone or note; the log has the
+    /// measured level, noise floor, relative threshold, and run length.
+    ///
+    /// With `remote_pinned` (a remote capture's whole-clip, non-streaming
+    /// request), a remote model has no live text to overrule the speech
+    /// detector, so audio that passes the level gate is kept without running
+    /// the detector at all; the model's own transcript is the check, and an
+    /// empty final transcript still ends empty.
+    pub fn is_near_silent_for(&self, remote_pinned: bool) -> bool {
         let gate = LevelGate::measure(self.released());
         let level_dbfs = gate.loudest_dbfs;
         if !gate.passes() {
@@ -436,9 +463,41 @@ impl DictationClip {
             );
             return true;
         }
+        if remote_pinned {
+            tracing::info!(
+                level_dbfs,
+                audio_ms = self.duration_ms(),
+                "kept remote dictation clip after the level gate: its model transcribes the whole clip"
+            );
+            return false;
+        }
         let released = self.samples.len().saturating_sub(self.tail_samples);
         let started = std::time::Instant::now();
         match crate::transcription::speech_detector::contains_speech(&self.samples[..released]) {
+            // The detector can miss a whisper the live stream already heard
+            // as words (#4084). The model's own words over audio that passed
+            // the level gate outweigh its verdict; an empty final transcript
+            // still ends as one.
+            Some(false) if self.live_text_heard_words() => {
+                tracing::info!(
+                    level_dbfs,
+                    speech_threshold = crate::transcription::speech_detector::THRESHOLD,
+                    audio_ms = self.duration_ms(),
+                    vad_ms = started.elapsed().as_millis() as u64,
+                    "kept dictation the speech detector heard no speech in: its live text has words"
+                );
+                false
+            }
+            // Speech a few dB over steady background noise (#4284).
+            Some(false)
+                if crate::transcription::noisy_speech::keeps_clip(
+                    &self.samples[..released],
+                    level_dbfs,
+                    started,
+                ) =>
+            {
+                false
+            }
             Some(false) => {
                 let peak = self.samples[..released]
                     .iter()
@@ -502,142 +561,6 @@ impl DictationClip {
     }
 }
 
-/// The level gate over one release: the fixed cutoff is met outright, or the
-/// clip carries a contiguous run of sustained energy above its own noise
-/// floor to be worth the speech detector's attention.
-#[derive(Clone, Copy, Debug)]
-struct LevelGate {
-    /// The loudest 30 ms window's DC-removed RMS level.
-    loudest_dbfs: f32,
-    /// The clip's own noise floor: its 10th-percentile window level, ignoring
-    /// windows at the level floor. `None` when every window sits there.
-    noise_floor_dbfs: Option<f32>,
-    /// The level a window must reach to count as speech over that floor.
-    relative_threshold_dbfs: Option<f32>,
-    /// The longest run of windows at `relative_threshold_dbfs`. One quiet
-    /// window between loud ones is bridged but doesn't count toward its
-    /// length; two in a row end the run.
-    sustained_run_windows: usize,
-}
-
-/// One 30 ms window in milliseconds at 16 kHz.
-fn silence_window_ms() -> u64 {
-    SILENCE_WINDOW_SAMPLES as u64 * 1_000 / u64::from(PARAKEET_SAMPLE_RATE)
-}
-
-impl LevelGate {
-    /// How many 30 ms windows [`SILENCE_SUSTAINED`] spans: six, 180 ms.
-    fn sustained_windows_needed() -> usize {
-        (SILENCE_SUSTAINED.as_millis() as u64).div_ceil(silence_window_ms()) as usize
-    }
-
-    fn measure(samples: &[f32]) -> Self {
-        let levels: Vec<f32> = window_levels_dbfs(samples).collect();
-        let loudest_dbfs = levels
-            .iter()
-            .copied()
-            .fold(SILENCE_LEVEL_FLOOR_DBFS, f32::max);
-        let noise_floor_dbfs = noise_floor_dbfs(&levels);
-        let relative_threshold_dbfs = noise_floor_dbfs
-            .map(|floor| (floor + SILENCE_RELATIVE_MARGIN_DB).max(SILENCE_RELATIVE_FLOOR_DBFS));
-        let sustained_run_windows =
-            relative_threshold_dbfs.map_or(0, |threshold| longest_run_windows(&levels, threshold));
-        Self {
-            loudest_dbfs,
-            noise_floor_dbfs,
-            relative_threshold_dbfs,
-            sustained_run_windows,
-        }
-    }
-
-    /// Whether the clip meets the fixed cutoff, so it needs no detector to be
-    /// transcribed.
-    fn reaches_fixed_threshold(&self) -> bool {
-        self.loudest_dbfs >= SILENCE_THRESHOLD_DBFS
-    }
-
-    fn passes(&self) -> bool {
-        self.reaches_fixed_threshold()
-            || self.sustained_run_windows >= Self::sustained_windows_needed()
-    }
-
-    /// The longest run's above-threshold span in milliseconds.
-    fn sustained_ms(&self) -> u64 {
-        self.sustained_run_windows as u64 * silence_window_ms()
-    }
-
-    /// The floor and relative threshold as plain numbers for logs. With no
-    /// noise floor (only digital silence or a constant offset), both report
-    /// the level floor.
-    fn logged_levels(&self) -> (f32, f32) {
-        (
-            self.noise_floor_dbfs.unwrap_or(SILENCE_LEVEL_FLOOR_DBFS),
-            self.relative_threshold_dbfs
-                .unwrap_or(SILENCE_LEVEL_FLOOR_DBFS),
-        )
-    }
-}
-
-/// The most above-threshold windows in one contiguous run. A single quiet
-/// window between loud ones is bridged but not counted; two in a row end the
-/// run, and leading quiet windows don't consume the bridge.
-fn longest_run_windows(levels: &[f32], threshold: f32) -> usize {
-    let (mut run, mut longest, mut bridged) = (0, 0, false);
-    for &level in levels {
-        if level >= threshold {
-            run += 1;
-            longest = longest.max(run);
-            bridged = false;
-        } else if run == 0 {
-            // A leading quiet window doesn't consume the next gap's bridge.
-            bridged = false;
-        } else if bridged {
-            // Two quiet windows in a row end the run.
-            run = 0;
-            bridged = false;
-        } else {
-            bridged = true;
-        }
-    }
-    longest
-}
-
-/// The 10th-percentile 30 ms window level, the clip's own noise floor.
-/// Windows at the level floor (digital silence or a constant offset, such as a
-/// device warming up) don't define a floor, so audio with no other windows has
-/// none.
-fn noise_floor_dbfs(levels: &[f32]) -> Option<f32> {
-    let mut audible: Vec<f32> = levels
-        .iter()
-        .copied()
-        .filter(|&level| level > SILENCE_LEVEL_FLOOR_DBFS)
-        .collect();
-    if audible.is_empty() {
-        return None;
-    }
-    audible.sort_by(f32::total_cmp);
-    Some(audible[(audible.len() - 1) / 10])
-}
-
-/// The DC-removed RMS level of each 30 ms window of 16 kHz `samples`; a short
-/// final window is measured on the samples it has.
-fn window_levels_dbfs(samples: &[f32]) -> impl Iterator<Item = f32> + '_ {
-    samples.chunks(SILENCE_WINDOW_SAMPLES).map(|window| {
-        let count = window.len() as f64;
-        let mean = window.iter().map(|&sample| f64::from(sample)).sum::<f64>() / count;
-        let variance = window
-            .iter()
-            .map(|&sample| (f64::from(sample) - mean).powi(2))
-            .sum::<f64>()
-            / count;
-        ((20.0 * variance.sqrt().max(1e-6).log10()) as f32).max(SILENCE_LEVEL_FLOOR_DBFS)
-    })
-}
-
-fn loudest_window_dbfs(samples: &[f32]) -> f32 {
-    window_levels_dbfs(samples).fold(SILENCE_LEVEL_FLOOR_DBFS, f32::max)
-}
-
 pub(crate) fn pad_for_parakeet(samples: &mut Vec<f32>) {
     samples.resize(
         samples
@@ -696,8 +619,8 @@ struct Recording {
     /// This capture already logged why it has no live stream, so the retry
     /// on every audio chunk never repeats it.
     stream_refusal_logged: bool,
-    /// This capture already asked the engine to warm an idle model.
-    prewarm_sent: bool,
+    /// When this capture last asked the engine to warm an idle model.
+    prewarm_sent: Option<std::time::Instant>,
     pub(super) limit_reached: bool,
     limit_notified: bool,
     /// Whether this recording's stream should show the live text plate,
@@ -771,7 +694,7 @@ impl Recording {
             pause_chunks: None,
             feed_limit: None,
             stream_refusal_logged: false,
-            prewarm_sent: false,
+            prewarm_sent: None,
             limit_reached: false,
             limit_notified: false,
             show_live_text: false,
@@ -1352,11 +1275,23 @@ impl DictationCapture {
         // since before a sleep or a long pause warms while the user speaks,
         // not after they stop (#3718). On macOS ggml lets Metal weights go
         // after about three minutes idle, so the first dictation after a
-        // break paid over a second to bring them back (#3961).
-        if !std::mem::replace(&mut recording.prewarm_sent, true) {
+        // break paid over a second to bring them back (#3961). The ask
+        // repeats every few seconds while recording: a discrete GPU can
+        // suspend itself after about 8 s idle and take 2 s to resume, so a
+        // long offline recording keeps it awake until release (#4045). The
+        // engine skips a repeat on a model that ran recently, and a live
+        // stream ignores it.
+        let now = std::time::Instant::now();
+        if crate::transcription::gguf_session::prewarm_due(recording.prewarm_sent, now) {
+            recording.prewarm_sent = Some(now);
             engine.prewarm();
         }
+        // A local OCR capture decodes the whole clip with its OCR prompt;
+        // background pause chunks would decode without it.
+        let local_ocr_prompt =
+            crate::labs::local_ocr() && crate::dictation::vocabulary::uses_ocr_prompt();
         if recording.pause_chunks.is_some()
+            || local_ocr_prompt
             || recording.stream.as_ref().is_some_and(|stream| {
                 recording.feed_limit.is_some() || !stream.needs_screen_terms()
             })
@@ -1588,11 +1523,11 @@ mod tests {
     fn silence_gate_discards_only_near_silent_captures() {
         let clip = |samples: Vec<f32>| DictationClip::for_test(samples);
 
-        assert!(clip(vec![0.0; 16_000]).is_near_silent());
-        assert!(clip(Vec::new()).is_near_silent());
+        assert!(clip(vec![0.0; 16_000]).is_near_silent_for(false));
+        assert!(clip(Vec::new()).is_near_silent_for(false));
         // A -66 dBFS noise floor and a constant DC offset carry no speech.
-        assert!(clip(tone(0.000_7, 16_000).collect()).is_near_silent());
-        assert!(clip(vec![0.2; 16_000]).is_near_silent());
+        assert!(clip(tone(0.000_7, 16_000).collect()).is_near_silent_for(false));
+        assert!(clip(vec![0.2; 16_000]).is_near_silent_for(false));
 
         // 100 ms of whisper-level (-43 dBFS RMS) audio inside a second of
         // silence is kept.
@@ -1600,9 +1535,9 @@ mod tests {
         quiet_speech.extend(tone(0.01, 1_600));
         quiet_speech.extend(vec![0.0; 6_400]);
         let quiet_speech = clip(quiet_speech);
-        assert!(!quiet_speech.is_near_silent());
+        assert!(!quiet_speech.is_near_silent_for(false));
         assert!((quiet_speech.loudest_window_dbfs() - -43.0).abs() < 0.5);
-        assert!(!clip(tone(0.1, 16_000).collect()).is_near_silent());
+        assert!(!clip(tone(0.1, 16_000).collect()).is_near_silent_for(false));
     }
 
     #[test]
@@ -1622,12 +1557,33 @@ mod tests {
         {
             let _detector = crate::transcription::speech_detector::override_for_test(None);
             assert!(
-                clip.is_near_silent(),
+                clip.is_near_silent_for(false),
                 "a quiet clip without a detector is discarded"
             );
         }
         let _detector = crate::transcription::speech_detector::override_for_test(Some(true));
-        assert!(!clip.is_near_silent(), "the detector confirms the speech");
+        assert!(
+            !clip.is_near_silent_for(false),
+            "the detector confirms the speech"
+        );
+    }
+
+    #[test]
+    fn speech_over_steady_noise_is_kept_when_the_detector_misses_it() {
+        // A fan at -27 dBFS with two seconds of speech 5 dB over it (#4284).
+        let mut samples = noise(-27.0, 16_000);
+        samples.extend(noise(-22.0, 32_000));
+        samples.extend(noise(-27.0, 16_000));
+        let _detector = crate::transcription::speech_detector::override_for_test(Some(false));
+        assert!(!DictationClip::for_test(samples).is_near_silent_for(false));
+        // The fan alone, or typing over it, is still discarded.
+        let mut typing = noise(-27.0, 16_000);
+        for _ in 0..20 {
+            typing.extend(noise(-10.0, 640));
+            typing.extend(noise(-27.0, 1_280));
+        }
+        assert!(DictationClip::for_test(typing).is_near_silent_for(false));
+        assert!(DictationClip::for_test(noise(-27.0, 64_000)).is_near_silent_for(false));
     }
 
     #[test]
@@ -1635,11 +1591,11 @@ mod tests {
         // One 30 ms window at -54 dBFS over the same floor is not sustained.
         let mut click = noise(-72.0, 16_320);
         click.extend(speech_at(-54.0, SILENCE_WINDOW_SAMPLES));
-        assert!(DictationClip::for_test(click).is_near_silent());
+        assert!(DictationClip::for_test(click).is_near_silent_for(false));
 
         // A constant -60 dBFS floor alone never moves a window above its own
         // floor, so it stays discarded too.
-        assert!(DictationClip::for_test(noise(-60.0, 32_000)).is_near_silent());
+        assert!(DictationClip::for_test(noise(-60.0, 32_000)).is_near_silent_for(false));
     }
 
     #[test]
@@ -1655,7 +1611,7 @@ mod tests {
         let gate = LevelGate::measure(&samples);
         assert!(gate.sustained_run_windows < LevelGate::sustained_windows_needed());
         assert!(!gate.passes());
-        assert!(DictationClip::for_test(samples).is_near_silent());
+        assert!(DictationClip::for_test(samples).is_near_silent_for(false));
     }
 
     #[test]
@@ -1671,10 +1627,13 @@ mod tests {
         assert!(gate.noise_floor_dbfs.is_some_and(|floor| floor > -70.0));
         {
             let _detector = crate::transcription::speech_detector::override_for_test(None);
-            assert!(clip.is_near_silent());
+            assert!(clip.is_near_silent_for(false));
         }
         let _detector = crate::transcription::speech_detector::override_for_test(Some(true));
-        assert!(clip.is_near_silent(), "the level gate discards it first");
+        assert!(
+            clip.is_near_silent_for(false),
+            "the level gate discards it first"
+        );
     }
 
     #[test]
@@ -1781,16 +1740,77 @@ mod tests {
     fn speech_detector_discards_loud_captures_without_speech() {
         let clip = |samples: Vec<f32>| DictationClip::for_test(samples);
         // A loud clip needs no detector to be transcribed.
-        assert!(!clip(tone(0.1, 16_000).collect()).is_near_silent());
+        assert!(!clip(tone(0.1, 16_000).collect()).is_near_silent_for(false));
         {
             let _detector = crate::transcription::speech_detector::override_for_test(Some(false));
-            assert!(clip(tone(0.1, 16_000).collect()).is_near_silent());
+            assert!(clip(tone(0.1, 16_000).collect()).is_near_silent_for(false));
         }
         let _detector = crate::transcription::speech_detector::override_for_test(Some(true));
-        assert!(!clip(tone(0.1, 16_000).collect()).is_near_silent());
+        assert!(!clip(tone(0.1, 16_000).collect()).is_near_silent_for(false));
         // The level gate runs first: a silent capture never reaches the
         // detector.
-        assert!(clip(vec![0.0; 16_000]).is_near_silent());
+        assert!(clip(vec![0.0; 16_000]).is_near_silent_for(false));
+    }
+
+    #[test]
+    fn live_text_words_overrule_a_speech_detector_that_heard_none() {
+        use crate::transcription::engine::Command;
+        let (engine, commands) = TranscriptionEngine::for_test();
+        let engine = engine.with_live_text();
+        let with_stream = |samples: Vec<f32>| {
+            let mut clip = DictationClip::for_test(samples);
+            clip.stream = Some(Box::new(engine.begin().unwrap()));
+            let partials = commands
+                .try_iter()
+                .find_map(|command| match command {
+                    Command::Begin { partials, .. } => partials,
+                    _ => None,
+                })
+                .expect("live text gives the stream a slot");
+            (clip, partials)
+        };
+        let said = |tentative: &str| Partial {
+            stable: String::new(),
+            tentative: tentative.into(),
+        };
+        let _detector = crate::transcription::speech_detector::override_for_test(Some(false));
+
+        let (clip, partials) = with_stream(tone(0.1, 16_000).collect());
+        assert!(clip.is_near_silent_for(false), "no live text yet");
+        partials.publish(said(" ."));
+        assert!(
+            clip.is_near_silent_for(false),
+            "punctuation alone is not a word"
+        );
+        partials.publish(said("hello there"));
+        assert!(!clip.is_near_silent_for(false), "the live text heard words");
+        // The engine clears an interrupted stream's text.
+        partials.publish(Partial::default());
+        assert!(clip.is_near_silent_for(false));
+
+        // The level gate still runs first.
+        let (silent, partials) = with_stream(vec![0.0; 16_000]);
+        partials.publish(said("hello"));
+        assert!(silent.is_near_silent_for(false));
+    }
+
+    #[test]
+    fn remote_dictation_keeps_a_clip_the_speech_detector_heard_none_in() {
+        let _detector = crate::transcription::speech_detector::override_for_test(Some(false));
+        let clip = DictationClip::for_test(tone(0.1, 16_000).collect());
+        assert!(
+            clip.is_near_silent_for(false),
+            "a local dictation stays discarded"
+        );
+        assert!(
+            !clip.is_near_silent_for(true),
+            "a remote model transcribes the whole clip"
+        );
+        let silent = DictationClip::for_test(vec![0.0; 16_000]);
+        assert!(
+            silent.is_near_silent_for(true),
+            "the level gate still runs first for remote"
+        );
     }
 
     #[test]
@@ -2465,7 +2485,7 @@ mod tests {
             panic!("expected transcription")
         };
         assert_eq!(clip.duration_ms(), 1_200);
-        assert!(clip.is_near_silent());
+        assert!(clip.is_near_silent_for(false));
     }
 
     #[test]

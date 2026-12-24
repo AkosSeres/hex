@@ -243,11 +243,14 @@ pub(super) struct ChunkCache {
     session: u64,
     covered_samples: usize,
     texts: Vec<String>,
-    /// The language the model reported for each of `texts`, if any.
+    /// The language the model reported for each non-empty piece of `texts`.
     languages: Vec<Option<String>>,
     /// Where each of `texts` lies in the capture's clip, so a seam can be
     /// decoded again without the rest of the clip.
     spans: Vec<Range<usize>>,
+    /// Indexes into `texts` of chunks the detector heard speech in that
+    /// decoded empty: release decodes each again with its neighbours.
+    gaps: Vec<usize>,
     /// The model selection the chunks were decoded with.
     selection: Option<TranscriptionSelection>,
     failed: bool,
@@ -258,6 +261,7 @@ pub(super) struct Prefix {
     pub(super) texts: Vec<String>,
     pub(super) languages: Vec<Option<String>>,
     pub(super) spans: Vec<Range<usize>>,
+    pub(super) gaps: Vec<usize>,
     pub(super) selection: Option<TranscriptionSelection>,
 }
 
@@ -295,6 +299,7 @@ pub(super) fn handle_chunk(
             texts: Vec::new(),
             languages: Vec::new(),
             spans: Vec::new(),
+            gaps: Vec::new(),
             selection: Some(chunk.selection.clone()),
             failed: false,
         }),
@@ -303,7 +308,10 @@ pub(super) fn handle_chunk(
         return;
     }
     let chunk_len = chunk.samples.len();
-    let unheard = detector_heard_nothing(&chunk.samples);
+    // Only a detector verdict of silence counts as quiet; a detector that is
+    // still downloading or unavailable says nothing about this chunk.
+    let detected = crate::transcription::speech_detector::contains_speech(&chunk.samples);
+    let unheard = detected == Some(false);
     if !worth_decoding(unheard, &chunk.samples) {
         entry.covered_samples += chunk_len;
         return;
@@ -317,6 +325,22 @@ pub(super) fn handle_chunk(
             if !trimmed.is_empty() {
                 entry.texts.push(trimmed.to_string());
                 entry.languages.push(heard.language);
+                let start = entry.covered_samples;
+                entry.spans.push(start..start + chunk_len);
+            } else if detected == Some(true) {
+                // The detector confirmed speech in this chunk and the decoder
+                // returned none of it. Counting it as silence would drop the
+                // clause (#3900), and failing the whole cache made release
+                // decode the entire clip at once, which can exhaust GPU
+                // memory on a long dictation (#4364). Keep it as a gap that
+                // release decodes again with the pieces around it.
+                tracing::warn!(
+                    session = chunk.session,
+                    chunk_ms = chunk_len / 16,
+                    "a pause chunk with speech decoded empty; decoding it again with its neighbours on finish"
+                );
+                entry.gaps.push(entry.texts.len());
+                entry.texts.push(String::new());
                 let start = entry.covered_samples;
                 entry.spans.push(start..start + chunk_len);
             }
@@ -367,6 +391,7 @@ pub(super) fn take_usable(
         texts: entry.texts,
         languages: entry.languages,
         spans: entry.spans,
+        gaps: entry.gaps,
         selection: entry.selection,
     })
 }
@@ -374,11 +399,20 @@ pub(super) fn take_usable(
 /// Whether a pause chunk or the tail after the last one goes to the decoder.
 /// The speech detector alone misses short, soft last words ("they can't
 /// be", "way too token heavy") on a few hundred milliseconds of audio, and a
-/// skipped tail drops them from the dictation. Audio with any frame at
-/// speech level is decoded; only a piece that is quiet by both measures is
-/// skipped. `unheard` is [`detector_heard_nothing`] for the same samples.
+/// skipped tail drops them from the dictation. Audio with a voiced run at
+/// speech level ([`VOICED_RUN_FRAMES`]) is decoded; only a piece that is
+/// quiet by both measures is skipped. A key click in a quiet room lasts a
+/// frame or two, and decoding it alone lets Whisper invent text (#4097).
+/// Speech only a few dB over steady background noise reaches neither, so a
+/// piece with a voiced run over its own steady floor is decoded too (#4284).
+/// `unheard` is [`detector_heard_nothing`] for the same samples.
 fn worth_decoding(unheard: bool, samples: &[f32]) -> bool {
-    !unheard || speech_level(samples)
+    !unheard
+        || speech_level(samples)
+        || crate::transcription::noisy_speech::voiced(
+            samples,
+            crate::transcription::noisy_speech::PIECE,
+        )
 }
 
 /// Whether the speech detector ran and heard no speech in `samples`, so the
@@ -398,14 +432,24 @@ pub(super) fn drop_silence_phrase(unheard: bool, text: String) -> String {
     }
 }
 
-/// Whether any frame rises to speech over the piece's own noise floor.
+/// Consecutive 20 ms speech-level frames (100 ms) a piece the detector heard
+/// nothing in needs before it is decoded: shorter than a spoken syllable,
+/// longer than a key click.
+const VOICED_RUN_FRAMES: usize = 5;
+
+/// Whether a run of [`VOICED_RUN_FRAMES`] frames rises to speech over the
+/// piece's own noise floor.
 fn speech_level(samples: &[f32]) -> bool {
     let mut frames = SpeechFrames::default();
-    samples
-        .as_chunks::<FRAME_SAMPLES>()
-        .0
-        .iter()
-        .any(|frame| frames.classify(frame).speech)
+    let mut run = 0;
+    samples.as_chunks::<FRAME_SAMPLES>().0.iter().any(|frame| {
+        run = if frames.classify(frame).speech {
+            run + 1
+        } else {
+            0
+        };
+        run >= VOICED_RUN_FRAMES
+    })
 }
 
 /// Trims excess leading silence before the first non-quiet frame down to
@@ -561,7 +605,7 @@ impl Worker {
         let sealed_tail = &clip[finish.sealed_end..];
         let tail_skipped = sealed_tail.is_empty()
             || !worth_decoding(detector_heard_nothing(sealed_tail), sealed_tail);
-        let windows = super::pause_seams::seam_windows(&prefix.texts, !tail_skipped);
+        let windows = super::pause_seams::redecode_windows(&prefix, !tail_skipped);
         let (prefix, tail_start) = if windows.is_empty() {
             (prefix.texts, finish.sealed_end)
         } else {
@@ -569,8 +613,9 @@ impl Worker {
             tracing::info!(
                 session = finish.session,
                 chunks,
+                gaps = prefix.gaps.len(),
                 windows = windows.len(),
-                "a pause chunk ended in a question mark; decoding the pieces around it again"
+                "a pause chunk ended in a question mark or decoded empty; decoding the pieces around it again"
             );
             match self.redecode_seams(prefix, &windows, !tail_skipped, &clip, &finish, &job.cancel)
             {
@@ -584,7 +629,7 @@ impl Worker {
                     tracing::info!(
                         session = finish.session,
                         %reason,
-                        "could not decode a question mark's seam again; transcribing the full clip"
+                        "could not decode a pause seam again; transcribing the full clip"
                     );
                     self.offline(clip, offline, Source::Offline, started, job);
                     return;
@@ -608,6 +653,7 @@ impl Worker {
                 model: Some(finish.model),
                 text,
                 language: language(None),
+                ocr_prompt: None,
                 source: Source::Chunked,
                 finish_ms,
             }));
@@ -644,6 +690,7 @@ impl Worker {
                 model: super::model_id(model),
                 text,
                 language,
+                ocr_prompt: tail.ocr_prompt,
                 source: Source::Chunked,
                 finish_ms,
             }
@@ -1041,10 +1088,116 @@ mod tests {
             texts: vec!["Hello.".into()],
             languages: vec![None],
             spans: vec![0..1],
+            gaps: Vec::new(),
             selection: None,
             failed: false,
         });
         assert!(take_usable(&mut cache, &finish, finish.sealed_end - 1).is_err());
+    }
+
+    fn finish_for(session: u64, sealed_end: usize) -> PauseChunkFinish {
+        PauseChunkFinish {
+            session,
+            sealed_end,
+            model: selection().model,
+            cancel: CancelToken::new(),
+            screen_terms: Vec::new(),
+        }
+    }
+
+    fn speech_chunk(session: u64, audio: Vec<f32>) -> PreEncodeChunk {
+        PreEncodeChunk {
+            session,
+            selection: selection(),
+            cancel: CancelToken::new(),
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            samples: audio,
+            screen_terms: Vec::new(),
+        }
+    }
+
+    /// Regression: a chunk the detector heard speech in that decoded to
+    /// nothing advanced coverage without keeping a transcript, so release
+    /// reused an empty prefix and dropped that clause (#3900). Failing the
+    /// whole cache instead decoded the entire clip at release (#4364): the
+    /// chunk now stays as a gap, and later chunks keep decoding.
+    #[test]
+    fn an_empty_decode_of_a_chunk_that_holds_speech_is_kept_as_a_gap() {
+        let _heard = crate::transcription::speech_detector::override_for_test(Some(true));
+        let audio = utterance(&[(4_000, 800)], -70.0);
+        let first = audio.len();
+        let mut cache = None;
+        handle_chunk(&mut cache, speech_chunk(31, audio), |_, _, _| {
+            Ok(String::new().into())
+        });
+        let later = utterance(&[(2_000, 0)], -70.0);
+        let len = first + later.len();
+        handle_chunk(&mut cache, speech_chunk(31, later), |_, _, _| {
+            Ok("Later.".into())
+        });
+        assert!(!cache.as_ref().expect("cache entry").failed);
+        let prefix = take_usable(&mut cache, &finish_for(31, len), len).expect("usable prefix");
+        assert_eq!(prefix.texts, ["", "Later."]);
+        assert_eq!(prefix.spans, [0..first, first..len]);
+        assert_eq!(prefix.gaps, [0]);
+    }
+
+    /// Genuine silence is not a failed chunk: a quiet piece never reaches the
+    /// decoder and still counts as covered, so it adds no whole-clip retry.
+    #[test]
+    fn an_empty_decode_of_a_quiet_piece_still_covers_it() {
+        let _silent = crate::transcription::speech_detector::override_for_test(Some(false));
+        let audio = vec![0.0_f32; 16_000];
+        let len = audio.len();
+        let mut cache = None;
+        handle_chunk(&mut cache, speech_chunk(32, audio), |_, _, _| {
+            panic!("a quiet piece must not decode")
+        });
+        let entry = cache.as_ref().expect("cache entry");
+        assert!(!entry.failed);
+        assert_eq!(entry.covered_samples, len);
+        assert!(take_usable(&mut cache, &finish_for(32, len), len).is_ok());
+    }
+
+    /// A piece the detector heard nothing in but whose level sent it to the
+    /// decoder can decode empty as room sound; that is not confirmed speech,
+    /// so it stays covered rather than forcing a whole-clip retry.
+    #[test]
+    fn an_empty_decode_of_a_level_only_piece_is_not_speech_loss() {
+        use crate::transcription::pause_segmenter::tests::noise;
+        let _silent = crate::transcription::speech_detector::override_for_test(Some(false));
+        let mut seed = 5;
+        let mut audio = noise(300, -60.0, &mut seed);
+        audio.extend(noise(250, -30.0, &mut seed));
+        audio.extend(noise(200, -60.0, &mut seed));
+        assert!(worth_decoding_alone(&audio));
+        assert!(detector_heard_nothing(&audio));
+        let len = audio.len();
+        let mut cache = None;
+        handle_chunk(&mut cache, speech_chunk(33, audio), |_, _, _| {
+            Ok(String::new().into())
+        });
+        assert!(!cache.as_ref().expect("cache entry").failed);
+        assert!(take_usable(&mut cache, &finish_for(33, len), len).is_ok());
+    }
+
+    /// A detector that is still downloading says nothing about a chunk; its
+    /// empty decode must not be read as confirmed speech loss.
+    #[test]
+    fn an_unavailable_detector_does_not_fail_an_empty_decode() {
+        use crate::transcription::pause_segmenter::tests::noise;
+        let _unavailable = crate::transcription::speech_detector::override_for_test(None);
+        let mut seed = 9;
+        let audio = noise(1_000, -60.0, &mut seed);
+        let len = audio.len();
+        let mut cache = None;
+        handle_chunk(&mut cache, speech_chunk(34, audio), |_, _, _| {
+            Ok(String::new().into())
+        });
+        let entry = cache.as_ref().expect("cache entry");
+        assert!(!entry.failed);
+        assert_eq!(entry.covered_samples, len);
+        assert!(take_usable(&mut cache, &finish_for(34, len), len).is_ok());
     }
 
     fn qdrant() -> Vec<String> {
@@ -1190,6 +1343,7 @@ mod tests {
             texts: vec!["Second.".into()],
             languages: vec![None],
             spans: vec![0..1],
+            gaps: Vec::new(),
             selection: None,
             failed: false,
         });
@@ -1262,8 +1416,29 @@ mod tests {
         assert!(worth_decoding_alone(&tail));
         // Room noise alone the detector hears nothing in stays skipped.
         assert!(!worth_decoding_alone(&noise(800, -60.0, &mut seed)));
+        // So does a key click or two in it (#4097).
+        let mut clicks = noise(300, -60.0, &mut seed);
+        for _ in 0..3 {
+            clicks.extend(noise(40, -30.0, &mut seed));
+            clicks.extend(noise(100, -60.0, &mut seed));
+        }
+        assert!(!worth_decoding_alone(&clicks));
         let _detector = crate::transcription::speech_detector::override_for_test(Some(true));
         assert!(worth_decoding_alone(&noise(800, -60.0, &mut seed)));
+    }
+
+    #[test]
+    fn a_last_phrase_a_few_db_over_steady_noise_is_still_decoded() {
+        use crate::transcription::pause_segmenter::tests::noise;
+        let _detector = crate::transcription::speech_detector::override_for_test(Some(false));
+        let mut seed = 9;
+        // A fan at -27 dBFS, a short phrase 5 dB over it, then the fan again (#4284).
+        let mut tail = noise(800, -27.0, &mut seed);
+        tail.extend(noise(600, -22.0, &mut seed));
+        tail.extend(noise(1_500, -27.0, &mut seed));
+        assert!(worth_decoding_alone(&tail));
+        // The fan alone stays skipped.
+        assert!(!worth_decoding_alone(&noise(4_000, -27.0, &mut seed)));
     }
 
     #[test]
