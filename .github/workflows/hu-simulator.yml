@@ -1,15 +1,15 @@
 name: HU simulator benchmark
 on:
   push:
-    branches: [work/hu-statistical, integration/hu-upstream-dec24]
+    branches: [work/hu-statistical, integration/hu-macos26-dec24]
 permissions:
   contents: read
 jobs:
   test:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
