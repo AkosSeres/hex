@@ -310,22 +310,36 @@ nonisolated final class StreamingAudioResampler {
         }
         inputBuffer.frameLength = AVAudioFrameCount(frames)
         hasFedFrames = true
-        var consumedInput = false
+        let input = ConverterInput(inputBuffer)
         try runConverter(stopOnInputRanDry: true, emitFloats: emitFloats) { _, outStatus in
-            if !consumedInput {
-                consumedInput = true
-                outStatus.pointee = .haveData
-                return inputBuffer
-            }
-            outStatus.pointee = .noDataNow
-            return nil
+            let buffer = input.take()
+            outStatus.pointee = buffer == nil ? .noDataNow : .haveData
+            return buffer
+        }
+    }
+
+    // Xcode 26 imports the converter callback as @Sendable and escaping.
+    // The lock protects the only mutable field. Only one pull can claim the
+    // buffer, and the producer does not refill it during synchronous conversion.
+    private nonisolated final class ConverterInput: @unchecked Sendable {
+        private let lock = NSLock()
+        private var pending: AVAudioPCMBuffer?
+
+        init(_ buffer: AVAudioPCMBuffer) { pending = buffer }
+
+        func take() -> AVAudioPCMBuffer? {
+            lock.lock()
+            defer { lock.unlock() }
+            let buffer = pending
+            pending = nil
+            return buffer
         }
     }
 
     private func runConverter(
         stopOnInputRanDry: Bool,
         emitFloats: (UnsafeBufferPointer<Float>) throws -> Void,
-        inputBlock: AVAudioConverterInputBlock
+        inputBlock: @escaping AVAudioConverterInputBlock
     ) throws {
         guard let converter, let outputBuffer else {
             throw StreamingAudioResamplerError.invalidFormat

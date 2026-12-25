@@ -50,10 +50,15 @@ jobs:
           ref: d373262a104132300d77dd1928a8933511cd619d
           path: control
           persist-credentials: false
-      - name: Reproduce English personalization on original code
+      - name: Test pre-Hungarian English control with identical audio compatibility fix
         if: always() && !cancelled() && steps.control.outcome == 'success'
         working-directory: control/ios
         run: |
+          # Only replace the audio file, after confirming the original matches.
+          audio=ios/HEXShared/StreamingAudioResampler.swift
+          git -C "$GITHUB_WORKSPACE" show "HEAD:$audio" > "$RUNNER_TEMP/compat.swift"
+          test "$(git hash-object HEXShared/StreamingAudioResampler.swift)" = "b1bf17f2318d9446a1f06febf5c88aa947c1364b"
+          cp "$RUNNER_TEMP/compat.swift" HEXShared/StreamingAudioResampler.swift
           sh ci_scripts/ci_post_clone.sh
           xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
             -destination "platform=iOS Simulator,id=$HU_SIMULATOR_UDID" \
